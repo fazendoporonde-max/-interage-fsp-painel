@@ -96,7 +96,7 @@ main,section,.scroll{min-width:0;max-width:100%}
 
 <dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><div id="fields"></div><div id="previewBox"></div><p><button type="submit" id="saveBtn">Salvar</button><button type="button" id="cancelBtn" class="secondary">Cancelar</button></p></form></dialog>
 
-<p><small>Versão de homologação v3.10 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
+<p><small>Versão de homologação v3.12 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
 </main>
 
 <script type="module">
@@ -387,11 +387,11 @@ async function renderParticipantes(p,list){
 function perguntaData(x){
   let c=parseConteudo(x);
   return {
-    texto:c.pergunta||c.texto||c.enunciado||x.nome||'',
-    alternativas:c.alternativas||c.opcoes||['','','',''],
-    correta:(c.correta!==undefined?c.correta:(c.resposta_correta!==undefined?c.resposta_correta:0)),
-    justificativa:c.justificativa||c.explicacao||'',
-    fundamento:c.fundamento||FUNDAMENTOS[0],
+    texto:c.text||c.pergunta||c.texto||c.enunciado||x.titulo||x.nome||'',
+    alternativas:c.options||c.alternativas||c.opcoes||['','','',''],
+    correta:(c.correct!==undefined?c.correct:(c.correta!==undefined?c.correta:(c.resposta_correta!==undefined?c.resposta_correta:0))),
+    justificativa:c.justification||c.justificativa||c.explicacao||'',
+    fundamento:c.fsp||c.fundamento||FUNDAMENTOS[0],
     dificuldade:c.dificuldade||'Média',
     ordem:c.ordem!==undefined?c.ordem:(x.ordem||''),
     ambiente:x.ambiente||'CAMPO',
@@ -490,7 +490,7 @@ async function renderPerguntas(p,list){
       let dd=collectPergunta();
       if(!dd.texto)throw Error('Informe o texto da pergunta.');
       if(dd.alternativas.some(a=>!a))throw Error('Preencha as 4 alternativas.');
-      let conteudo={pergunta:dd.texto,texto:dd.texto,alternativas:dd.alternativas,correta:dd.correta,resposta_correta:dd.correta,justificativa:dd.justificativa,fundamento:dd.fundamento,dificuldade:dd.dificuldade,ordem:dd.ordem,ambiente:dd.ambiente,ativo:dd.ativo};
+      let conteudo=Object.assign({},parseConteudo(x),{pergunta:dd.texto,texto:dd.texto,text:dd.texto,alternativas:dd.alternativas,opcoes:dd.alternativas,options:dd.alternativas,correta:dd.correta,resposta_correta:dd.correta,correct:dd.correta,justificativa:dd.justificativa,justification:dd.justificativa,explicacao:dd.justificativa,fundamento:dd.fundamento,fsp:dd.fundamento,dificuldade:dd.dificuldade,ordem:dd.ordem,ambiente:dd.ambiente,ativo:dd.ativo});
       let payload={ambiente:dd.ambiente,ativo:dd.ativo,nome:dd.texto.slice(0,120),conteudo};
       let minimal={ambiente:dd.ambiente,conteudo,ativo:dd.ativo};
       let antes=x?parseConteudo(x):null;
@@ -506,14 +506,14 @@ function cenarioData(x){
   let c=parseConteudo(x);
   let list=v=>Array.isArray(v)?v:(typeof v==='string'?v.split('\n').map(s=>s.trim()).filter(Boolean):[]);
   return {
-    titulo:c.titulo||c.nome||x.nome||'',
-    situacao:c.situacao||c.descricao||'',
-    riscos:list(c.riscos),
-    barreiras:list(c.barreiras),
-    decisao:c.decisao_esperada||c.decisao||c.resposta_esperada||'',
-    alternativas:list(c.alternativas_decisao||c.alternativas),
-    consequencias:c.consequencias||c.consequencia||'',
-    fundamento:c.fundamento||FUNDAMENTOS[0],
+    titulo:c.title||c.titulo||c.nome||x.titulo||x.nome||'',
+    situacao:c.situation||c.situacao||c.descricao||'',
+    riscos:list(c.hazards||c.riscos),
+    barreiras:list(c.barriers||c.barreiras),
+    decisao:c.decision||c.decisao_esperada||c.decisao||c.resposta_esperada||'',
+    alternativas:list(c.decisoes||c.alternativas_decisao||c.alternativas),
+    consequencias:c.consequences||c.consequencias||c.consequencia||'',
+    fundamento:c.fsp||c.fundamento||FUNDAMENTOS[0],
     ambiente:x.ambiente||'CAMPO',
     ativo:x.ativo!==false,
   };
@@ -595,7 +595,7 @@ async function renderCenarios(p,list){
       if(!dd.titulo)throw Error('Informe o título do cenário.');
       if(!dd.situacao)throw Error('Descreva a situação operacional.');
       if(!dd.decisao)throw Error('Informe a decisão esperada.');
-      let conteudo={titulo:dd.titulo,situacao:dd.situacao,riscos:dd.riscos,barreiras:dd.barreiras,decisao_esperada:dd.decisao,decisao:dd.decisao,alternativas_decisao:dd.alternativas,alternativas:dd.alternativas,consequencias:dd.consequencias,fundamento:dd.fundamento,ambiente:dd.ambiente,ativo:dd.ativo};
+      let conteudo=Object.assign({},parseConteudo(x),{titulo:dd.titulo,title:dd.titulo,situacao:dd.situacao,situation:dd.situacao,riscos:dd.riscos,hazards:dd.riscos,barreiras:dd.barreiras,barriers:dd.barreiras,decisao_esperada:dd.decisao,decisao:dd.decisao,decision:dd.decisao,alternativas_decisao:dd.alternativas,alternativas:dd.alternativas,decisoes:dd.alternativas,consequencias:dd.consequencias,consequences:dd.consequencias,fundamento:dd.fundamento,fsp:dd.fundamento,ambiente:dd.ambiente,ativo:dd.ativo});
       let payload={ambiente:dd.ambiente,ativo:dd.ativo,nome:dd.titulo.slice(0,120),conteudo};
       let minimal={ambiente:dd.ambiente,conteudo,ativo:dd.ativo};
       let antes=x?parseConteudo(x):null;
