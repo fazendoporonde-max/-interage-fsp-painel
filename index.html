@@ -96,7 +96,7 @@ main,section,.scroll{min-width:0;max-width:100%}
 
 <dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><div id="fields"></div><div id="previewBox"></div><p><button type="submit" id="saveBtn">Salvar</button><button type="button" id="cancelBtn" class="secondary">Cancelar</button></p></form></dialog>
 
-<p><small>Versão de homologação v3 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
+<p><small>Versão de homologação v3.10 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
 </main>
 
 <script type="module">
@@ -312,8 +312,8 @@ async function renderDashboard(p,list){
   node('h3','Questões com maior índice de erro',p);
   let errMap=new Map();
   for(let x of f){for(let r of respostasList(x)){
-    let label=field(r,'enunciado','pergunta','texto','titulo','questao')||field(r,'pergunta_id','questao_id','id')||'Questão sem identificação';
-    let certa=(r.correta===true||r.certa===true||r.acerto===true||r.correto===true);
+    let label=field(r,'enunciado','pergunta','texto','titulo','questao','question')||field(r,'pergunta_id','questao_id','question_id','id')||'Questão sem identificação';
+    let certa=(r.correta===true||r.certa===true||r.acerto===true||r.correto===true||r.ok===true);
     let e=errMap.get(label)||{erros:0,total:0};e.total++;if(!certa)e.erros++;errMap.set(label,e);
   }}
   let errs=[...errMap.entries()].filter(([,v])=>v.total>0).sort((a,b)=>(b[1].erros/b[1].total)-(a[1].erros/a[1].total)).slice(0,10);
@@ -813,8 +813,8 @@ async function renderRelatorios(p,list){
   node('h3','Questões com maior índice de erro',p);
   let errMap=new Map();
   for(let x of f){for(let r of respostasList(x)){
-    let label=field(r,'enunciado','pergunta','texto','titulo','questao')||field(r,'pergunta_id','questao_id','id')||'Questão sem identificação';
-    let certa=(r.correta===true||r.certa===true||r.acerto===true||r.correto===true);
+    let label=field(r,'enunciado','pergunta','texto','titulo','questao','question')||field(r,'pergunta_id','questao_id','question_id','id')||'Questão sem identificação';
+    let certa=(r.correta===true||r.certa===true||r.acerto===true||r.correto===true||r.ok===true);
     let e=errMap.get(label)||{erros:0,total:0};e.total++;if(!certa)e.erros++;errMap.set(label,e);
   }}
   let errs=[...errMap.entries()].sort((a,b)=>(b[1].erros/b[1].total)-(a[1].erros/a[1].total)).slice(0,10);
