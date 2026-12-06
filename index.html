@@ -1,11 +1,905 @@
-<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Interage FSP | Dashboard 3.0</title><style>*{box-sizing:border-box}body{margin:0;background:#eef1f4;color:#24292e;font:15px Arial,sans-serif}header{background:#24292e;color:white;padding:24px;border-bottom:4px solid #f58220}header b{color:#f58220}main{max-width:1400px;margin:auto;padding:16px}h1{margin:10px 0}h2{font-size:18px}.card{background:white;border-radius:12px;padding:18px;margin-bottom:14px;box-shadow:0 3px 12px #0001}.grid,.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}.kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.kpi{border-top:4px solid #f58220}.kpi strong{display:block;font-size:30px;margin-top:8px}input,select,button{font:inherit;padding:11px;border:1px solid #cbd2da;border-radius:7px;max-width:100%;min-width:0}button{cursor:pointer;background:#24292e;color:white}button.primary{background:#b95300}form,.actions,.filters{display:flex;flex-wrap:wrap;gap:10px}.filters label{display:grid;gap:5px;flex:1;min-width:135px}.bar{display:block;width:100%;background:white;color:#24292e;text-align:left;border:0;padding:9px 0}.bar:hover{background:#fff0df}.track{display:block;background:#e9edf0;height:14px;border-radius:5px;overflow:hidden;margin:7px 0}.fill{display:block;height:100%;background:#f58220}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}td,th{padding:10px;border-bottom:1px solid #ddd;text-align:left}th{background:#24292e;color:white}small{color:#64748b}svg{width:100%;height:auto;max-height:340px}svg [tabindex]{cursor:pointer}[hidden]{display:none!important}@media print{.actions,.filters,#login,#recovery{display:none!important}.card{break-inside:avoid;box-shadow:none}body{background:white}}</style><header><b>KEMPETRO • CONEXÃO OPERADOR</b><h1>Interage FSP | Dashboard 3.0</h1>Inteligência em segurança de processo</header><main><section id="login" class="card"><h2>Acesso administrativo</h2><form id="form"><input id="email" type="email" required placeholder="E-mail" autocomplete="username"><input id="password" type="password" required placeholder="Senha" autocomplete="current-password"><button class="primary">Entrar</button><button id="forgot" type="button">Esqueci minha senha</button></form></section><section id="recovery" class="card" hidden><h2>Definir nova senha</h2><form id="recoverForm"><input id="newpass" type="password" minlength="12" required placeholder="Nova senha" autocomplete="new-password"><input id="confirmPass" type="password" minlength="12" required placeholder="Confirmar senha" autocomplete="new-password"><button>Salvar</button></form></section><p id="message" role="status"></p><section id="dash" hidden><div class="card actions"><button id="refresh">Atualizar dados</button><button id="logout">Sair</button><button id="csv">Exportar CSV</button><button onclick="print()">Imprimir / PDF</button><button id="reset">Limpar filtros</button></div><div class="card filters" id="filters"><label>Ambiente<select id="amb"></select></label><label>Instalação<select id="area"></select></label><label>Empresa<select id="empresa"></select></label><label>Turno<select id="turno"></select></label><label>Operador / matrícula<input id="search"></label><label>De<input id="from" type="date"></label><label>Até<input id="to" type="date"></label></div><button id="selection" hidden></button><div class="kpis" id="kpis"></div><div class="grid"><div class="card"><h2>Radar de competências</h2><div id="radar"></div><small>Tracejado: referência de 70%. Clique em um ponto para filtrar notas FSP abaixo de 70%.</small></div><div class="card"><h2>Desempenho por FSP</h2><div id="fsp"></div></div><div class="card"><h2>Média por instalação</h2><div id="areas"></div></div><div class="card"><h2>Campo × Estações</h2><div id="env"></div></div><div class="card"><h2>Distribuição das notas</h2><div id="dist"></div></div><div class="card"><h2>Evolução mensal</h2><div id="trend"></div></div><div class="card"><h2>Questões com maior taxa de erro</h2><div id="questions"></div></div></div><div class="card"><h2>Histórico de avaliações</h2><div class="scroll"><table><thead><tr><th>Data</th><th>Nome</th><th>Matrícula</th><th>Ambiente</th><th>Instalação</th><th>Nota</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table></div></div></section></main><script>
-const URL='https://xbkdivplkmfogvabgtko.supabase.co',KEY='sb_publishable_s6Dg6XGlxPaz_bA_KlFUsg_hltdKeX1',$=id=>document.getElementById(id);let token='',data=[],visible=[],extra=null,recoveryToken='';const ids=['amb','area','empresa','turno'],fields=['ambiente','area_estacao','empresa','turno'];const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const avg=a=>a.length?a.reduce((s,x)=>s+Number(x),0)/a.length:0,pct=x=>x.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%',date=x=>new Date(x.criado_em).toLocaleDateString('sv-SE',{timeZone:'America/Bahia'}),month=x=>date(x).slice(0,7),score=x=>Number(x.nota),details=x=>Array.isArray(x.respostas)?x.respostas:[];function group(a,key){let m=new Map;for(let x of a){let k=key(x);if(!m.has(k))m.set(k,[]);m.get(k).push(x)}return [...m]}function msg(t){$('message').textContent=t}async function request(path,opts={}){let r=await fetch(URL+path,{...opts,headers:{apikey:KEY,...(token?{Authorization:'Bearer '+token}:{}),...opts.headers}});let j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.msg||j.message||j.error_description||'HTTP '+r.status);return j}function logout(){token='';data=[];visible=[];extra=null;$('dash').hidden=true;$('login').hidden=false;for(let id of ['rows','radar','fsp','areas','env','dist','trend','questions','kpis'])$(id).replaceChildren();msg('Sessão encerrada.')}
-const h=new URLSearchParams(location.hash.slice(1));if(h.get('type')==='recovery'&&h.get('access_token')){recoveryToken=h.get('access_token');history.replaceState(null,'',location.pathname+location.search);$('login').hidden=true;$('recovery').hidden=false}else if(h.get('error')){msg('Link inválido ou expirado.');history.replaceState(null,'',location.pathname+location.search)}
-$('forgot').onclick=async()=>{if(!$('email').reportValidity())return;try{await request('/auth/v1/recover?redirect_to='+encodeURIComponent(location.origin+location.pathname),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('email').value.trim()})});msg('Se a conta existir, verifique seu e-mail.')}catch(e){msg(e.message)}};$('recoverForm').onsubmit=async e=>{e.preventDefault();if($('newpass').value!==$('confirmPass').value)return msg('Senhas diferentes.');try{await request('/auth/v1/user',{method:'PUT',headers:{Authorization:'Bearer '+recoveryToken,'Content-Type':'application/json'},body:JSON.stringify({password:$('newpass').value})});recoveryToken='';$('recoverForm').reset();$('recovery').hidden=true;$('login').hidden=false;msg('Senha atualizada.')}catch(e){msg(e.message)}};$('form').onsubmit=async e=>{e.preventDefault();try{msg('Autenticando...');let j=await request('/auth/v1/token?grant_type=password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('email').value.trim(),password:$('password').value})});token=j.access_token;$('password').value='';await refresh();$('login').hidden=true;$('dash').hidden=false}catch(e){logout();msg(e.message)}};
-async function refresh(){let a=[];for(let offset=0;;offset+=500){let b=await request('/rest/v1/avaliacoes?select=registro_id,ambiente,nome,matricula,area_estacao,turno,empresa,nota,status,resultado_fsp,respostas,criado_em&order=criado_em.desc,registro_id.asc&limit=500&offset='+offset);a.push(...b);if(b.length<500)break}data=a;ids.forEach((id,i)=>{let old=$(id).value;$(id).innerHTML='<option value="">Todos</option>'+[...new Set(data.map(x=>x[fields[i]]).filter(Boolean))].sort().map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');$(id).value=old});msg(data.length+' avaliações recebidas • '+new Date().toLocaleString('pt-BR'));render()}
-function choose(label,fn){extra={label,fn};render()}function bars(id,items,threshold=false){let el=$(id);el.replaceChildren();if(!items.length){el.textContent='Sem dados disponíveis';return}for(let [label,value,sub,fn] of items){let b=document.createElement('button');b.className='bar';b.innerHTML=`${esc(label)} — <b>${pct(value)}</b><span class="track"><span class="fill" style="width:${Math.max(0,Math.min(100,value))}%;background:${threshold&&value>=70?'#16803c':'#f58220'}"></span></span><small>${esc(sub)}</small>`;b.onclick=()=>choose(label,fn);el.append(b)}}
-function svg(el,tag,attrs={},text){let n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(let [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text!==undefined)n.textContent=text;el.append(n);return n}function point(el,x,y,label,fn){let c=svg(el,'circle',{cx:x,cy:y,r:6,fill:'#d96700',tabindex:0,role:'button','aria-label':label});svg(c,'title',{},label);c.onclick=fn;c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fn()}}}
-function radar(items){let el=$('radar');el.replaceChildren();if(items.length<3){el.textContent='Dados insuficientes para radar';return}let s=svg(el,'svg',{viewBox:'0 0 360 300'}),p=(i,r)=>[180+85*r*Math.sin(i*2*Math.PI/items.length),145-85*r*Math.cos(i*2*Math.PI/items.length)],poly=r=>items.map((_,i)=>p(i,r).join(',')).join(' ');for(let r of [.25,.5,.75,1])svg(s,'polygon',{points:poly(r),fill:'none',stroke:'#cbd2da'});svg(s,'polygon',{points:poly(.7),fill:'none',stroke:'#16803c','stroke-dasharray':'4 4'});svg(s,'polygon',{points:items.map((v,i)=>p(i,Math.min(1,Math.max(0,v[1]/100))).join(',')).join(' '),fill:'#f5822040',stroke:'#f58220','stroke-width':2});items.forEach(([k,v,sub,fn],i)=>{let [x,y]=p(i,Math.min(1,Math.max(0,v/100))),[lx,ly]=p(i,1.35);point(s,x,y,k+' '+pct(v),()=>choose(k+' abaixo de 70%',fn));let words=k.split(' '),lines=[''];for(let w of words){if((lines.at(-1)+' '+w).length>19&&lines.at(-1))lines.push(w);else lines[lines.length-1]=(lines.at(-1)+' '+w).trim()}lines.push(pct(v));lines.forEach((l,j)=>svg(s,'text',{x:lx,y:ly+j*11,'font-size':10,'text-anchor':'middle',fill:'#24292e'},l))})}
-function render(){let base=data.filter(x=>ids.every((id,i)=>!$(id).value||x[fields[i]]===$(id).value)&&(!$('search').value||((x.nome||'')+' '+(x.matricula||'')).toLowerCase().includes($('search').value.toLowerCase()))&&(!$('from').value||date(x)>=$('from').value)&&(!$('to').value||date(x)<=$('to').value));let a=visible=extra?base.filter(extra.fn):base,n=a.length;$('selection').hidden=!extra;$('selection').textContent=extra?'Remover seleção: '+extra.label:'';$('selection').onclick=()=>{extra=null;render()};$('kpis').innerHTML=[['Avaliações',n],['Matrículas únicas',new Set(a.map(x=>x.matricula).filter(Boolean)).size],['Média',n?pct(avg(a.map(score))):'—'],['Notas ≥ 70%',n?pct(a.filter(x=>score(x)>=70).length/n*100):'—'],['Reforço indicado (avaliações)',a.filter(x=>/reforço/i.test(x.status||'')).length]].map(([k,v])=>`<div class="card kpi">${k}<strong>${v}</strong></div>`).join('');let f=new Map;for(let x of a)for(let [k,v] of Object.entries(x.resultado_fsp||{})){if(v!==null&&Number.isFinite(Number(v))){if(!f.has(k))f.set(k,[]);f.get(k).push(Number(v))}}let items=[...f].map(([k,v])=>[k,avg(v),v.length+' avaliações',x=>x.resultado_fsp?.[k]!=null&&Number(x.resultado_fsp[k])<70]);bars('fsp',items.map(([k,v,s,fn])=>[k,v,s+' • clique: abaixo de 70%',fn]),true);radar(items);for(let [id,key] of [['areas','area_estacao'],['env','ambiente']])bars(id,group(a,x=>x[key]||'Não informado').map(([k,v])=>[k,avg(v.map(score)),v.length+' avaliações',x=>(x[key]||'Não informado')===k]),true);bars('dist',n?[[0,50],[50,70],[70,80],[80,90],[90,101]].map(([lo,hi])=>{let fn=x=>score(x)>=lo&&score(x)<hi,c=a.filter(fn).length;return [lo+'–'+(hi===101?100:hi-1)+'%',c/n*100,c+' avaliações',fn]}):[]);let q=new Map;for(let x of a)for(let d of details(x)){if(typeof d.ok!=='boolean'||!d.question)continue;let k=(x.ambiente||'')+' | '+d.question;if(!q.has(k))q.set(k,[]);q.get(k).push(d.ok)}bars('questions',[...q].map(([k,v])=>[k,100*v.filter(z=>!z).length/v.length,v.length+' respostas'+(v.length<5?' • amostra pequena':''),x=>details(x).some(d=>(x.ambiente||'')+' | '+d.question===k&&d.ok===false)]).sort((a,b)=>b[1]-a[1]).slice(0,10));let m=group(a,month).sort((a,b)=>a[0].localeCompare(b[0])),t=$('trend');t.replaceChildren();if(!m.length)t.textContent='Sem dados disponíveis';else if(m.length===1){let [k,v]=m[0];bars('trend',[[k,avg(v.map(score)),v.length+' avaliações • somente um mês disponível',x=>month(x)===k]],true)}else{let s=svg(t,'svg',{viewBox:'0 0 400 240'});for(let v of [0,25,50,75,100]){let y=190-v*1.6;svg(s,'line',{x1:40,x2:380,y1:y,y2:y,stroke:'#ddd'});svg(s,'text',{x:35,y:y+4,'text-anchor':'end','font-size':10},v+'%')}let pts=m.map(([k,v],i)=>[45+i*325/(m.length-1),190-avg(v.map(score))*1.6,k,avg(v.map(score))]);svg(s,'polyline',{points:pts.map(p=>p.slice(0,2).join(',')).join(' '),fill:'none',stroke:'#f58220','stroke-width':3});pts.forEach(([x,y,k,v],i)=>{point(s,x,y,k+' '+pct(v),()=>choose(k,r=>month(r)===k));if(i===0||i===pts.length-1||pts.length<=6)svg(s,'text',{x,y:210,'font-size':9,'text-anchor':'middle'},k)})}$('rows').innerHTML=a.map(x=>'<tr>'+[date(x),x.nome,x.matricula,x.ambiente,x.area_estacao,pct(score(x)),x.status].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="7">Nenhum registro</td></tr>'}
-$('filters').oninput=()=>{extra=null;render()};$('reset').onclick=()=>{for(let id of [...ids,'search','from','to'])$(id).value='';extra=null;render()};$('logout').onclick=logout;$('refresh').onclick=()=>refresh().catch(e=>{logout();msg(e.message)});$('csv').onclick=()=>{let cols=['criado_em','nome','matricula','ambiente','area_estacao','turno','empresa','nota','status'],cell=v=>'"'+String(v??'').replace(/^\s*[=+@\-]/,"'$&").replace(/"/g,'""')+'"';let u=window.URL.createObjectURL(new Blob(['\ufeff'+[cols.join(';'),...visible.map(x=>cols.map(k=>cell(x[k])).join(';'))].join('\n')],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=u;a.download='interage_fsp.csv';a.click();setTimeout(()=>window.URL.revokeObjectURL(u),1000)};
-</script></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>INTERAGE FSP | Painel Geral</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef1f4;color:#24292e;font:15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{background:#24292e;color:#fff;padding:22px 5%;border-bottom:4px solid #f58220}
+header b{color:#f58220;letter-spacing:.5px}
+header h1{margin:6px 0 2px;font-size:26px}
+header p{margin:0;color:#c8cdd2}
+main{max-width:1250px;margin:auto;padding:20px}
+section,.card{background:#fff;border:1px solid #d7dce1;border-radius:12px;padding:20px;margin-bottom:15px}
+button,input,select,textarea{font:inherit;padding:10px;border:1px solid #aab3bc;border-radius:6px}
+button{cursor:pointer;background:#f58220;color:#222;font-weight:600;margin:3px}
+button.secondary{background:#fff;color:#24292e}
+button.danger{background:#fff;color:#a11;border-color:#a11}
+button:disabled{opacity:.5;cursor:not-allowed}
+label{display:block;margin:10px 0}
+label>span{display:block;font-weight:600;margin-bottom:4px}
+input,textarea,select{max-width:100%;width:100%}
+textarea{min-height:90px}
+input[type=checkbox],input[type=radio]{width:auto}
+nav{display:flex;flex-wrap:wrap;gap:4px}
+nav button{white-space:normal}
+table{border-collapse:collapse;width:100%}
+td,th{text-align:left;padding:10px;border-bottom:1px solid #ddd;vertical-align:top}
+th{background:#f3f5f7}
+td{overflow-wrap:anywhere}
+.scroll{overflow:auto}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:15px}
+.metric{background:#f3f5f7;padding:16px;border-radius:8px}
+.metric strong{display:block;font-size:26px}
+.metric small{color:#555}
+#msg{white-space:pre-wrap;color:#923900;font-weight:600}
+#auditWarn{white-space:pre-wrap;color:#923900;background:#fff3e6;border:1px solid #f58220;border-radius:8px;padding:10px;margin-bottom:12px}
+dialog{width:min(760px,95vw);border:1px solid #999;border-radius:12px;max-height:90dvh;overflow:auto}
+[hidden]{display:none!important}
+small{color:#555}
+.bar{height:14px;background:#f58220;border-radius:4px;min-width:2px}
+.bartrack{background:#e3e7ea;border-radius:4px;height:14px}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end}
+.filters label{margin:0}
+.preview{border:2px solid #f58220;border-radius:10px;padding:16px;background:#fffaf5;margin-top:12px}
+.preview h3{margin-top:0}
+.alt{border:1px solid #d7dce1;border-radius:8px;padding:10px;margin:6px 0}
+.alt.correct{border-color:#2e7d32;background:#eef7ee}
+.tag{display:inline-block;background:#24292e;color:#fff;border-radius:20px;padding:2px 10px;font-size:12px;margin:2px}
+.tag.orange{background:#f58220;color:#222}
+.warn{background:#fff3e6;border:1px solid #f58220;border-radius:8px;padding:10px}
+.ok{background:#eef7ee;border:1px solid #2e7d32;border-radius:8px;padding:10px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+main,section,.scroll{min-width:0;max-width:100%}
+@media(max-width:700px){
+  main{padding:10px}header{padding:16px}header h1{font-size:22px}
+  section{padding:12px}nav button{flex:1 1 42%;margin:0}
+  .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric{padding:10px}
+  .scroll{overflow-x:auto}table{min-width:480px}.grid2{grid-template-columns:1fr}
+}
+@media print{
+  header,nav,#msg,#auditWarn,button,.noprint{display:none!important}
+  body{background:#fff}main{max-width:none;padding:0}
+  section{border:none;padding:0}
+}
+</style>
+</head>
+<body>
+<header><b>CONEXÃO OPERADOR</b><h1>INTERAGE FSP | Painel Geral</h1><p>Campo • Estações • Administração</p></header>
+<main>
+<p id="msg" role="status"></p>
+<div id="auditWarn" hidden></div>
+
+<section id="login">
+  <h2>Acesso restrito</h2>
+  <p>Entre com o e-mail e a senha cadastrados no Supabase Auth. O acesso é liberado conforme o papel registrado em <code>fsp_administradores</code>.</p>
+  <form id="loginForm">
+    <label><span>E-mail</span><input id="email" type="email" required autocomplete="username"></label>
+    <label><span>Senha</span><input id="password" type="password" required autocomplete="current-password"></label>
+    <button>Entrar</button>
+    <button type="button" class="secondary" id="forgotBtn">Esqueci a senha</button>
+  </form>
+  <p><small>Sem senha administrativa embutida neste painel. A criação de usuários é feita no Supabase Auth; o papel (GERAL, CAMPO ou ESTACOES) é registrado em <code>fsp_administradores</code>.</small></p>
+</section>
+
+<div id="app" hidden>
+  <section>
+    <span id="identity"></span>
+    <button id="logout" class="secondary">Sair</button>
+    <label><span>Ambiente</span><select id="env"></select></label>
+    <nav id="nav" aria-label="Abas do painel"></nav>
+  </section>
+  <section id="content"></section>
+</div>
+
+<dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><div id="fields"></div><div id="previewBox"></div><p><button type="submit" id="saveBtn">Salvar</button><button type="button" id="cancelBtn" class="secondary">Cancelar</button></p></form></dialog>
+
+<p><small>Versão de homologação v3 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
+</main>
+
+<script type="module">
+import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.95.3';
+const db=createClient('https://xbkdivplkmfogvabgtko.supabase.co','sb_publishable_s6Dg6XGlxPaz_bA_KlFUsg_hltdKeX1',{auth:{persistSession:false}});
+const $=x=>document.getElementById(x);
+const FUNDAMENTOS=['Procedimentos Operacionais','Limites Operacionais','Barreiras de Segurança','Fontes de Ignição','Alinhamento de Sistemas'];
+const DIFICULDADES=['Fácil','Média','Difícil'];
+const AMBIENTES=['CAMPO','ESTACOES'];
+let roles=[],tab='Dashboard Geral',edit=null,serial=0,currentUser=null;
+let cache={avaliacoes:null,perguntas:null,cenarios:null,areas:null,planos:null,admins:null,auditoria:null};
+let auditWarnings=[];
+const dashFilters={inicio:'',fim:'',ambiente:'',area:'',empresa:'',turno:'',fundamento:'',participante:''};
+function loadConfig(){try{return Object.assign({aprovacao:70,reforcoMin:50,minAmostra:5},JSON.parse(localStorage.getItem('interage_fsp_painel_config_v3')||'{}'))}catch(e){return{aprovacao:70,reforcoMin:50,minAmostra:5}}}
+let config=loadConfig();
+const msg=x=>{$('msg').textContent=x||''};
+function showAuditWarn(){const el=$('auditWarn');if(auditWarnings.length){el.hidden=false;el.textContent='Aviso de auditoria: '+auditWarnings[auditWarnings.length-1]+' (a operação não foi bloqueada).'}else{el.hidden=true}}
+function node(tag,t,parent){let n=document.createElement(tag);if(t!=null)n.textContent=t;if(parent)parent.append(n);return n}
+function el(tag,attrs,parent){let n=document.createElement(tag);if(attrs)for(let k in attrs){if(k==='text')n.textContent=attrs[k];else if(k==='html')n.innerHTML=attrs[k];else n.setAttribute(k,attrs[k])}if(parent)parent.append(n);return n}
+function btn(p,t,f,cls){let b=node('button',t,p);b.type='button';if(cls)b.className=cls;b.onclick=()=>Promise.resolve().then(f).catch(e=>msg('Erro: '+e.message));return b}
+function table(p,heads,rows){let w=node('div',null,p);w.className='scroll';let t=node('table',null,w),h=node('tr',null,node('thead',null,t));heads.forEach(x=>node('th',x,h));let body=node('tbody',null,t);rows.forEach(row=>{let tr=node('tr',null,body);row.forEach(v=>{let td=node('td',null,tr);if(v instanceof Node)td.append(v);else td.textContent=(v===null||v===undefined||v==='')?'—':String(v)})});return t}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function parseJSON(v){if(v==null)return null;if(typeof v==='object')return v;if(typeof v==='string'){try{return JSON.parse(v)}catch(e){return null}}return null}
+function parseConteudo(x){return parseJSON(x&&x.conteudo)||{}}
+function field(x,...names){for(let n of names){if(x&&x[n]!==undefined&&x[n]!==null&&x[n]!=='')return x[n]}return ''}
+function areaOf(x){return field(x,'area_estacao','area','estacao','instalacao')||'Não informada'}
+function dataOf(x){return field(x,'criado_em','created_at','data','data_hora','data_avaliacao')}
+function scoreOf(x){let n=Number(field(x,'nota'));if(isNaN(n))return null;return n<=10?n*10:n}
+function matriculaOf(x){return field(x,'matricula')||''}
+function nomeOf(x){return field(x,'nome')||'Não informado'}
+function get(q){return q.then(r=>{if(r.error)throw Error(r.error.message);return r.data})}
+function scopeEnv(q){let env=$('env').value;return (env&&env!=='GERAL')?q.eq('ambiente',env):q}
+function visibleEnv(envVal){let cur=$('env').value;return !cur||cur==='GERAL'||cur===envVal}
+async function all(t,orderCol){let a=[];for(let i=0;;i+=500){let q=db.from(t).select('*');if(orderCol)q=q.order(orderCol);let b=await get(scopeEnv(q).range(i,i+499));a.push(...b);if(b.length<500)return a}}
+async function allNoScope(t,orderCol){let a=[];for(let i=0;;i+=500){let q=db.from(t).select('*');if(orderCol)q=q.order(orderCol);let b=await get(q.range(i,i+499));a.push(...b);if(b.length<500)return a}}
+async function audit(tabela,operacao,registroId,antes,depois){
+  try{
+    let payload={tabela,operacao,registro_id:registroId,ambiente:visibleEnv('CAMPO')&&visibleEnv('ESTACOES')?($('env').value||'GERAL'):($('env').value||'GERAL'),usuario:currentUser?currentUser.email:'',usuario_id:currentUser?currentUser.id:null,conteudo_anterior:antes?JSON.stringify(antes).slice(0,2000):null,conteudo_posterior:depois?JSON.stringify(depois).slice(0,2000):null};
+    await get(db.from('fsp_auditoria').insert(payload).select('id').single());
+  }catch(e1){
+    try{await get(db.from('fsp_auditoria').insert({tabela,operacao,registro_id:registroId}).select('id').single())}
+    catch(e2){auditWarnings.push('não foi possível gravar a auditoria de '+operacao+' em '+tabela+': '+e2.message);showAuditWarn()}
+  }
+}
+async function saveRow(t,id,payload,minimal){
+  try{
+    if(id){let r=await get(db.from(t).update(payload).eq('id',id).select('id').single());return r.id}
+    let r=await get(db.from(t).insert(payload).select('id').single());return r.id;
+  }catch(e){
+    if(!minimal)throw e;
+    try{
+      if(id){let r=await get(db.from(t).update(minimal).eq('id',id).select('id').single());return r.id}
+      let r=await get(db.from(t).insert(minimal).select('id').single());return r.id;
+    }catch(e2){throw Error(e.message+' | Tentativa mínima também falhou: '+e2.message)}
+  }
+}
+async function deleteRow(t,id){
+  await get(db.from(t).delete().eq('id',id).select('id').single());
+}
+function avgFmt(list){let s=list.map(scoreOf).filter(v=>v!==null);return s.length?(s.reduce((a,b)=>a+b,0)/s.length).toFixed(1)+'%':'—'}
+function barCell(n,max){let d=document.createElement('div');d.className='bartrack';let b=document.createElement('div');b.className='bar';b.style.width=(max>0?Math.max(2,Math.round(n/max*100)):0)+'%';d.append(b);return d}
+function groupBy(list,keyFn){let m=new Map;for(let x of list){let k=keyFn(x);if(!m.has(k))m.set(k,[]);m.get(k).push(x)}return [...m.entries()]}
+function distinct(list,fn){return [...new Set(list.map(fn).filter(v=>v!==''&&v!=null))].sort((a,b)=>String(a).localeCompare(String(b),'pt-BR'))}
+function filteredAvaliacoes(list){
+  return list.filter(x=>{
+    if(dashFilters.ambiente&&x.ambiente!==dashFilters.ambiente)return false;
+    if(dashFilters.area&&areaOf(x)!==dashFilters.area)return false;
+    if(dashFilters.empresa&&field(x,'empresa')!==dashFilters.empresa)return false;
+    if(dashFilters.turno&&field(x,'turno')!==dashFilters.turno)return false;
+    if(dashFilters.participante){let q=dashFilters.participante.toLowerCase();if(!(nomeOf(x).toLowerCase().includes(q)||matriculaOf(x).toLowerCase().includes(q)))return false}
+    let d=dataOf(x)?String(dataOf(x)).slice(0,10):'';
+    if(dashFilters.inicio&&d&&d<dashFilters.inicio)return false;
+    if(dashFilters.fim&&d&&d>dashFilters.fim)return false;
+    return true;
+  });
+}
+function resultadoFSP(x){return parseJSON(field(x,'resultado_fsp','resultado','desempenho_fsp'))||null}
+function respostasList(x){let r=parseJSON(field(x,'respostas'));if(Array.isArray(r))return r;if(r&&typeof r==='object')return Object.values(r);return []}
+function fundamentoRates(list){
+  let agg={};
+  for(let x of list){let r=resultadoFSP(x);if(!r)continue;
+    for(let f of FUNDAMENTOS){let v=r[f];if(v===undefined)continue;
+      if(!agg[f])agg[f]={acertos:0,total:0};
+      if(typeof v==='number'){agg[f].acertos+=v;agg[f].total+=100}
+      else if(v&&typeof v==='object'){agg[f].acertos+=Number(v.acertos||v.certas||0);agg[f].total+=Number(v.total||v.questoes||0)}
+    }}
+  return FUNDAMENTOS.map(f=>({fundamento:f,taxa:agg[f]&&agg[f].total?agg[f].acertos/agg[f].total*100:null,n:agg[f]?agg[f].total:0}));
+}
+function worstFundamento(list){let rates=fundamentoRates(list).filter(r=>r.taxa!==null);if(!rates.length)return '—';rates.sort((a,b)=>a.taxa-b.taxa);return rates[0].fundamento+' ('+rates[0].taxa.toFixed(0)+'% de acerto)'}
+/* ---------- Navegação / render ---------- */
+const TABS=[
+ {name:'Dashboard Geral',table:'avaliacoes'},
+ {name:'Gestão de Campo',table:'avaliacoes',env:'CAMPO'},
+ {name:'Gestão de Estações',table:'avaliacoes',env:'ESTACOES'},
+ {name:'Banco de Perguntas',table:'fsp_perguntas'},
+ {name:'Banco de Cenários',table:'fsp_cenarios'},
+ {name:'Mapa de Aprendizagem',table:'avaliacoes'},
+ {name:'Cadastro de Áreas',table:'fsp_areas'},
+ {name:'Gestão de Participantes',table:'avaliacoes'},
+ {name:'Planos de Ação',table:'fsp_planos_acao'},
+ {name:'Usuários e Permissões',table:'fsp_administradores'},
+ {name:'Auditoria',table:'fsp_auditoria'},
+ {name:'Relatórios',table:'avaliacoes'},
+ {name:'Configurações',table:null},
+];
+function allowedTabs(){return TABS.filter(t=>!t.env||roles.includes('GERAL')||roles.includes(t.env))}
+function buildNav(){let nav=$('nav');nav.replaceChildren();for(let t of allowedTabs()){let b=node('button',t.name,nav);b.type='button';if(t.name===tab)b.style.outline='3px solid #24292e';b.onclick=()=>{tab=t.name;buildNav();render()}}}
+async function loadTabData(t){
+  if(t==='avaliacoes'){if(!cache.avaliacoes)cache.avaliacoes=await all('avaliacoes','criado_em');return cache.avaliacoes}
+  if(t==='fsp_perguntas'){if(!cache.perguntas)cache.perguntas=await all('fsp_perguntas','id');return cache.perguntas}
+  if(t==='fsp_cenarios'){if(!cache.cenarios)cache.cenarios=await all('fsp_cenarios','id');return cache.cenarios}
+  if(t==='fsp_areas'){if(!cache.areas)cache.areas=await allNoScope('fsp_areas','id');return cache.areas}
+  if(t==='fsp_planos_acao'){if(!cache.planos)cache.planos=await all('fsp_planos_acao','id');return cache.planos}
+  if(t==='fsp_administradores'){if(!cache.admins)cache.admins=await allNoScope('fsp_administradores','usuario_id');return cache.admins}
+  if(t==='fsp_auditoria'){if(!cache.auditoria)cache.auditoria=await allNoScope('fsp_auditoria','criado_em');return cache.auditoria}
+  return [];
+}
+function refreshCache(t){if(t==='avaliacoes')cache.avaliacoes=null;if(t==='fsp_perguntas')cache.perguntas=null;if(t==='fsp_cenarios')cache.cenarios=null;if(t==='fsp_areas')cache.areas=null;if(t==='fsp_planos_acao')cache.planos=null;if(t==='fsp_administradores')cache.admins=null;if(t==='fsp_auditoria')cache.auditoria=null}
+async function render(){
+  let s=++serial,p=$('content');p.replaceChildren();msg('');
+  node('h2',tab,p);
+  let def=TABS.find(t=>t.name===tab);
+  try{
+    if(tab==='Configurações')return renderConfig(p);
+    let data=def.table?await loadTabData(def.table):[];
+    if(s!==serial)return;
+    if(tab==='Dashboard Geral')return renderDashboard(p,data);
+    if(tab==='Gestão de Campo')return renderGestaoAmbiente(p,data,'CAMPO');
+    if(tab==='Gestão de Estações')return renderGestaoAmbiente(p,data,'ESTACOES');
+    if(tab==='Banco de Perguntas')return renderPerguntas(p,data);
+    if(tab==='Banco de Cenários')return renderCenarios(p,data);
+    if(tab==='Mapa de Aprendizagem')return renderMapa(p,data);
+    if(tab==='Cadastro de Áreas')return renderAreas(p,data);
+    if(tab==='Gestão de Participantes')return renderParticipantes(p,data);
+    if(tab==='Planos de Ação')return renderPlanos(p,data);
+    if(tab==='Usuários e Permissões')return renderUsuarios(p,data);
+    if(tab==='Auditoria')return renderAuditoria(p,data);
+    if(tab==='Relatórios')return renderRelatorios(p,data);
+  }catch(e){if(s===serial)msg('Não foi possível carregar: '+e.message)}
+}
+function insufficient(p,list){
+  if(!list.length){node('p','Ainda não há registros suficientes para os indicadores.',p);return true}
+  return false;
+}
+/* ---------- Filtros do Dashboard ---------- */
+function renderFilters(p,list,onChange){
+  let box=node('div',null,p);box.className='card';
+  node('h3','Filtros',box);
+  let grid=node('div',null,box);grid.className='filters';
+  function sel(labelText,key,values,allLabel){
+    let l=node('label',null,grid);node('span',labelText,l);
+    let s=node('select',null,l);s.value=dashFilters[key]||'';
+    let o0=node('option',allLabel,s);o0.value='';
+    for(let v of values){let o=node('option',v,s);o.value=v}
+    s.value=dashFilters[key]||'';
+    s.onchange=()=>{dashFilters[key]=s.value;onChange()};
+  }
+  function inp(labelText,key,type){
+    let l=node('label',null,grid);node('span',labelText,l);
+    let i=node('input',null,l);i.type=type||'text';i.value=dashFilters[key]||'';
+    i.onchange=()=>{dashFilters[key]=i.value;onChange()};
+  }
+  inp('Data início','inicio','date');inp('Data fim','fim','date');
+  sel('Ambiente','ambiente',AMBIENTES,'Todos');
+  sel('Área / estação','area',distinct(list,areaOf),'Todas');
+  sel('Empresa','empresa',distinct(list,x=>field(x,'empresa')),'Todas');
+  sel('Turno','turno',distinct(list,x=>field(x,'turno')),'Todos');
+  sel('Fundamento','fundamento',FUNDAMENTOS,'Todos');
+  inp('Participante (nome ou matrícula)','participante','text');
+  let clear=btn(box,'Limpar filtros',()=>{Object.keys(dashFilters).forEach(k=>dashFilters[k]='');render()},'secondary');
+  return box;
+}
+/* ---------- Dashboard ---------- */
+async function renderDashboard(p,list){
+  let raw=list;
+  renderFilters(p,raw,()=>render());
+  let f=filteredAvaliacoes(raw);
+  if(dashFilters.fundamento){/* filtro por fundamento: mantém só avaliações com resultado para o fundamento */
+    f=f.filter(x=>{let r=resultadoFSP(x);return r&&r[dashFilters.fundamento]!==undefined});
+  }
+  if(insufficient(p,f))return;
+  let m=node('div',null,p);m.className='metrics';
+  let scores=f.map(scoreOf).filter(v=>v!==null);
+  let media=scores.length?(scores.reduce((a,b)=>a+b,0)/scores.length):null;
+  let aprov=f.filter(x=>{let s=scoreOf(x);return s!==null&&s>=config.aprovacao}).length;
+  let comNota=f.filter(x=>scoreOf(x)!==null).length;
+  let cards=[
+    ['Total de avaliações',f.length],
+    ['Participantes únicos',new Set(f.map(x=>matriculaOf(x)||nomeOf(x))).size],
+    ['Média geral',media!==null?media.toFixed(1)+'%':'—'],
+    ['% aprovação (>= '+config.aprovacao+'%)',comNota?((aprov/comNota*100).toFixed(1)+'%'):'—'],
+    ['% reprovação',comNota?(((comNota-aprov)/comNota*100).toFixed(1)+'%'):'—'],
+  ];
+  for(let [k,v] of cards){let c=node('div',null,m);c.className='metric';node('small',k,c);node('strong',String(v),c)}
+  node('p','Faixa de aprovação configurada em Configurações (atual: '+config.aprovacao+'%). Classificação: aprovado >= '+config.aprovacao+'%, reforço '+config.reforcoMin+'–'+(config.aprovacao-1)+'%, crítico < '+config.reforcoMin+'%.',p);
+  node('h3','Comparativo Campo × Estações',p);
+  table(p,['Ambiente','Avaliações','Média','Aprovação'],groupBy(f,x=>x.ambiente||'Não informado').map(([k,v])=>{
+    let sc=v.map(scoreOf).filter(x=>x!==null);let ap=v.filter(x=>{let s=scoreOf(x);return s!==null&&s>=config.aprovacao}).length;
+    return [k,v.length,avgFmt(v),sc.length?(ap/sc.length*100).toFixed(1)+'%':'—'];
+  }));
+  node('h3','Participação por área / estação',p);
+  let byArea=groupBy(f,areaOf).sort((a,b)=>b[1].length-a[1].length);
+  let maxA=Math.max(...byArea.map(([,v])=>v.length),1);
+  table(p,['Área / estação','Avaliações','Média','Participação'],byArea.map(([k,v])=>[k,v.length,avgFmt(v),barCell(v.length,maxA)]));
+  node('h3','Participação por empresa',p);
+  table(p,['Empresa','Avaliações','Média'],groupBy(f,x=>field(x,'empresa')||'Não informada').map(([k,v])=>[k,v.length,avgFmt(v)]));
+  node('h3','Participação por turno',p);
+  table(p,['Turno','Avaliações','Média'],groupBy(f,x=>field(x,'turno')||'Não informado').map(([k,v])=>[k,v.length,avgFmt(v)]));
+  node('h3','Taxa de acerto por fundamento',p);
+  let rates=fundamentoRates(f);
+  if(rates.every(r=>r.taxa===null)){node('p','Sem detalhe por fundamento nos registros carregados (campo resultado_fsp ausente ou vazio).',p)}
+  else table(p,['Fundamento','Taxa de acerto'],rates.map(r=>[r.fundamento,r.taxa===null?'—':r.taxa.toFixed(1)+'%']));
+  node('h3','Questões com maior índice de erro',p);
+  let errMap=new Map();
+  for(let x of f){for(let r of respostasList(x)){
+    let label=field(r,'enunciado','pergunta','texto','titulo','questao')||field(r,'pergunta_id','questao_id','id')||'Questão sem identificação';
+    let certa=(r.correta===true||r.certa===true||r.acerto===true||r.correto===true);
+    let e=errMap.get(label)||{erros:0,total:0};e.total++;if(!certa)e.erros++;errMap.set(label,e);
+  }}
+  let errs=[...errMap.entries()].filter(([,v])=>v.total>0).sort((a,b)=>(b[1].erros/b[1].total)-(a[1].erros/a[1].total)).slice(0,10);
+  if(!errs.length){node('p','Sem detalhe por questão nos registros — os registros de respostas não trazem o acerto por questão, ou o campo respostas está vazio.',p)}
+  else table(p,['Questão','Erros','Total','% erro'],errs.map(([k,v])=>[k,v.erros,v.total,(v.erros/v.total*100).toFixed(1)+'%']));
+  node('h3','Evolução mensal',p);
+  let byMonth=groupBy(f.filter(x=>dataOf(x)),x=>String(dataOf(x)).slice(0,7)).sort((a,b)=>a[0].localeCompare(b[0]));
+  if(!byMonth.length)node('p','Sem datas suficientes para a evolução mensal.',p);
+  else table(p,['Mês','Avaliações','Média'],byMonth.map(([k,v])=>[k,v.length,avgFmt(v)]));
+}
+/* ---------- Gestão de Campo / Estações ---------- */
+async function renderGestaoAmbiente(p,list,env){
+  node('p','Resumo do ambiente '+env+' — métricas calculadas apenas com avaliações reais do Supabase. Use os atalhos para editar o banco de conteúdo filtrado por este ambiente.',p);
+  let f=list.filter(x=>x.ambiente===env);
+  if(insufficient(p,f)){
+    btn(p,'Ir para o Banco de Perguntas ('+env+')',()=>{dashFilters.ambiente=env;tab='Banco de Perguntas';buildNav();render()});
+    btn(p,'Ir para o Banco de Cenários ('+env+')',()=>{tab='Banco de Cenários';buildNav();render()},'secondary');
+    return;
+  }
+  let m=node('div',null,p);m.className='metrics';
+  for(let [k,v] of [['Avaliações',f.length],['Participantes únicos',new Set(f.map(x=>matriculaOf(x)||nomeOf(x))).size],['Média geral',avgFmt(f)]]){
+    let c=node('div',null,m);c.className='metric';node('small',k,c);node('strong',String(v),c)}
+  node('h3','Desempenho por área / estação',p);
+  table(p,['Área / estação','Avaliações','Média','Fundamento com pior desempenho'],groupBy(f,areaOf).map(([k,v])=>[k,v.length,avgFmt(v),worstFundamento(v)]));
+  node('h3','Desempenho por fundamento',p);
+  let rates=fundamentoRates(f);
+  if(rates.every(r=>r.taxa===null))node('p','Sem detalhe por fundamento nos registros.',p);
+  else table(p,['Fundamento','Taxa de acerto'],rates.map(r=>[r.fundamento,r.taxa===null?'—':r.taxa.toFixed(1)+'%']));
+  let row=node('div',null,p);
+  btn(row,'Banco de Perguntas ('+env+')',()=>{tab='Banco de Perguntas';buildNav();render()});
+  btn(row,'Banco de Cenários ('+env+')',()=>{tab='Banco de Cenários';buildNav();render()},'secondary');
+  btn(row,'Mapa de Aprendizagem',()=>{tab='Mapa de Aprendizagem';buildNav();render()},'secondary');
+}
+/* ---------- Mapa de Aprendizagem ---------- */
+async function renderMapa(p,list){
+  node('p','Diagnóstico por área/estação informada na avaliação. Amostra mínima configurável em Configurações (atual: '+config.minAmostra+' avaliações). Sem mapa geográfico — tabelas e barras.',p);
+  let f=filteredAvaliacoes(list);
+  if(insufficient(p,f))return;
+  let groups=groupBy(f,areaOf).sort((a,b)=>b[1].length-a[1].length);
+  let maxN=Math.max(...groups.map(([,v])=>v.length),1);
+  table(p,['Área / estação','Ambiente','Avaliações','Média','Fundamento com pior desempenho','Confiabilidade'],groups.map(([k,v])=>{
+    let envs=[...new Set(v.map(x=>x.ambiente||'—'))].join(', ');
+    let ok=v.length>=config.minAmostra;
+    return [k,envs,v.length,avgFmt(v),worstFundamento(v),ok?'Amostra suficiente':'Amostra insuficiente — não conclusivo ('+v.length+' de no mínimo '+config.minAmostra+')'];
+  }));
+  node('h3','Distribuição por área',p);
+  for(let [k,v] of groups){let row=node('div',null,p);row.style.margin='6px 0';node('span',k+' — '+v.length+' avaliações ('+avgFmt(v)+')',row);row.append(barCell(v.length,maxN))}
+}
+/* ---------- Gestão de Participantes ---------- */
+async function renderParticipantes(p,list){
+  let q='';
+  let searchWrap=node('div',null,p);searchWrap.className='card';
+  let l=node('label',null,searchWrap);node('span','Buscar por nome ou matrícula',l);
+  let inp=node('input',null,l);inp.type='search';inp.placeholder='Digite nome ou matrícula';
+  let results=node('div',null,p);
+  function draw(){
+    results.replaceChildren();
+    let f=list.filter(x=>{if(!q)return true;let s=q.toLowerCase();return nomeOf(x).toLowerCase().includes(s)||matriculaOf(x).toLowerCase().includes(s)});
+    let groups=groupBy(f,x=>matriculaOf(x)||nomeOf(x)).sort((a,b)=>b[1].length-a[1].length);
+    if(!groups.length){node('p','Nenhum participante encontrado nos registros de avaliações.',results);return}
+    node('p',groups.length+' participante(s) identificado(s) a partir das avaliações registradas. Nenhum participante é inventado aqui.',results);
+    table(results,['Nome','Matrícula','Empresa','Área / estação','Turno','Avaliações','Média','Última avaliação'],groups.map(([,v])=>{
+      let last=[...v].sort((a,b)=>String(dataOf(b)).localeCompare(String(dataOf(a))))[0];
+      return [nomeOf(last),matriculaOf(last)||'—',field(last,'empresa')||'—',areaOf(last),field(last,'turno')||'—',v.length,avgFmt(v),dataOf(last)?String(dataOf(last)).slice(0,10):'—'];
+    }));
+  }
+  inp.oninput=()=>{q=inp.value.trim();draw()};
+  draw();
+}
+/* ---------- Banco de Perguntas ---------- */
+function perguntaData(x){
+  let c=parseConteudo(x);
+  return {
+    texto:c.pergunta||c.texto||c.enunciado||x.nome||'',
+    alternativas:c.alternativas||c.opcoes||['','','',''],
+    correta:(c.correta!==undefined?c.correta:(c.resposta_correta!==undefined?c.resposta_correta:0)),
+    justificativa:c.justificativa||c.explicacao||'',
+    fundamento:c.fundamento||FUNDAMENTOS[0],
+    dificuldade:c.dificuldade||'Média',
+    ordem:c.ordem!==undefined?c.ordem:(x.ordem||''),
+    ambiente:x.ambiente||'CAMPO',
+    ativo:x.ativo!==false,
+  };
+}
+function perguntaPreviewHTML(d){
+  let letters=['A','B','C','D'];
+  let h='<div class="preview"><h3>Pré-visualização — como o operador verá</h3><p><strong>'+esc(d.texto||'(sem texto)')+'</strong></p>';
+  d.alternativas.forEach((a,i)=>{
+    let isC=Number(d.correta)===i;
+    h+='<div class="alt'+(isC?' correct':'')+'"><strong>'+letters[i]+')</strong> '+esc(a||'(alternativa vazia)')+(isC?' <span class="tag orange">correta</span>':'')+'</div>';
+  });
+  h+='<p><small>Fundamento: '+esc(d.fundamento)+' • Dificuldade: '+esc(d.dificuldade)+' • Ambiente: '+esc(d.ambiente)+'</small></p>';
+  if(d.justificativa)h+='<p><strong>Justificativa educativa:</strong> '+esc(d.justificativa)+'</p>';
+  return h+'</div>';
+}
+async function renderPerguntas(p,list){
+  let filtroAmb=dashFilters.ambiente||'';
+  let filtroFund='';
+  let wrap=node('div',null,p);
+  let bar=node('div',null,wrap);
+  let selAmb=node('select',null,bar);
+  let o0=node('option','Todos os ambientes',selAmb);o0.value='';
+  for(let e of AMBIENTES){let o=node('option',e,selAmb);o.value=e}
+  selAmb.value=filtroAmb;
+  let selFund=node('select',null,bar);
+  let f0=node('option','Todos os fundamentos',selFund);f0.value='';
+  for(let f of FUNDAMENTOS){let o=node('option',f,selFund);o.value=f}
+  let body=node('div',null,wrap);
+  function draw(){
+    body.replaceChildren();
+    let rows=list.filter(x=>{
+      let d=perguntaData(x);
+      if(filtroAmb&&d.ambiente!==filtroAmb)return false;
+      if(filtroFund&&d.fundamento!==filtroFund)return false;
+      return visibleEnv(d.ambiente);
+    }).sort((a,b)=>{let da=perguntaData(a),db=perguntaData(b);return (Number(da.ordem)||0)-(Number(db.ordem)||0)});
+    if(!rows.length){node('p','Nenhuma pergunta neste filtro. Cadastre a primeira pergunta com o botão abaixo — sem edição de JSON.',body)}
+    table(body,['Ordem','Pergunta','Fundamento','Dificuldade','Ambiente','Ativo','Ações'],rows.map(x=>{
+      let d=perguntaData(x);let c=node('div');
+      btn(c,'Editar',()=>openPergunta(x));
+      btn(c,d.ativo?'Desativar':'Ativar',async()=>{let antes={ativo:x.ativo};await saveRow('fsp_perguntas',x.id,{ativo:!d.ativo,conteudo:Object.assign({},parseConteudo(x),{ativo:!d.ativo})},{ativo:!d.ativo});await audit('fsp_perguntas',d.ativo?'desativar':'ativar',x.id,antes,{ativo:!d.ativo});refreshCache('fsp_perguntas');await render()});
+      btn(c,'Duplicar',async()=>{let nc=Object.assign({},parseConteudo(x),{pergunta:(d.texto||'')+' (cópia)'});let payload={ambiente:d.ambiente,ativo:false,nome:String(d.texto||'').slice(0,120),conteudo:nc};let id=await saveRow('fsp_perguntas',null,payload,{ambiente:d.ambiente,conteudo:nc,ativo:false});await audit('fsp_perguntas','duplicar',id,null,payload);refreshCache('fsp_perguntas');await render()});
+      btn(c,'Excluir',async()=>{if(confirm('Excluir definitivamente esta pergunta? Prefira desativar para preservar o histórico.')){await audit('fsp_perguntas','excluir',x.id,parseConteudo(x),null);await deleteRow('fsp_perguntas',x.id);refreshCache('fsp_perguntas');await render()}},'danger');
+      btn(c,'Pré-visualizar',()=>{let dlg=$('editor');$('editTitle').textContent='Pré-visualização da pergunta';$('fields').replaceChildren();$('previewBox').innerHTML=perguntaPreviewHTML(d);$('saveBtn').hidden=true;dlg.showModal()});
+      return [d.ordem===''?'—':d.ordem,d.texto,d.fundamento,d.dificuldade,d.ambiente,d.ativo?'Sim':'Não',c];
+    }));
+  }
+  selAmb.onchange=()=>{filtroAmb=selAmb.value;draw()};
+  selFund.onchange=()=>{filtroFund=selFund.value;draw()};
+  btn(bar,'Nova pergunta',()=>openPergunta(null));
+  draw();
+  function openPergunta(x){
+    let d=x?perguntaData(x):{texto:'',alternativas:['','','',''],correta:0,justificativa:'',fundamento:FUNDAMENTOS[0],dificuldade:'Média',ordem:'',ambiente:(filtroAmb||($('env').value==='GERAL'?'CAMPO':$('env').value)),ativo:true};
+    edit={type:'pergunta',x};
+    $('editTitle').textContent=x?'Editar pergunta':'Nova pergunta';
+    let f=$('fields');f.replaceChildren();$('previewBox').innerHTML='';$('saveBtn').hidden=false;
+    let vals={};
+    function fieldRow(labelText,key,tag,opts){
+      let l=node('label',null,f);node('span',labelText,l);
+      let inp=node(tag||'input',null,l);
+      if(opts&&opts.type)inp.type=opts.type;
+      if(opts&&opts.required)inp.required=true;
+      if(opts&&opts.placeholder)inp.placeholder=opts.placeholder;
+      inp.value=d[key]??'';
+      if(tag==='select'){for(let o of opts.options){let op=node('option',o,inp);op.value=o}inp.value=d[key]}
+      vals[key]=inp;return inp;
+    }
+    fieldRow('Texto da pergunta','texto','textarea',{required:true,placeholder:'Digite o enunciado da pergunta'});
+    let altInputs=[];
+    ['A','B','C','D'].forEach((letter,i)=>{
+      let l=node('label',null,f);node('span','Alternativa '+letter,l);
+      let inp=node('input',null,l);inp.value=d.alternativas[i]||'';inp.required=true;altInputs.push(inp);
+    });
+    let lC=node('label',null,f);node('span','Alternativa correta',lC);
+    let selC=node('select',null,lC);['A','B','C','D'].forEach((letter,i)=>{let o=node('option',letter+' — correta',selC);o.value=String(i)});selC.value=String(Number(d.correta)||0);
+    fieldRow('Justificativa educativa','justificativa','textarea',{placeholder:'Explique por que a alternativa correta é a certa e o que o operador deve aprender'});
+    fieldRow('Fundamento','fundamento','select',{options:FUNDAMENTOS});
+    fieldRow('Dificuldade','dificuldade','select',{options:DIFICULDADES});
+    fieldRow('Ordem de exibição','ordem','input',{type:'number',placeholder:'Ex.: 1'});
+    let lA=node('label',null,f);node('span','Ambiente',lA);
+    let selA=node('select',null,lA);
+    for(let e of AMBIENTES.filter(e=>roles.includes('GERAL')||roles.includes(e))){let o=node('option',e,selA);o.value=e}
+    selA.value=d.ambiente;
+    let lAt=node('label',null,f);let chk=node('input',null,lAt);chk.type='checkbox';chk.checked=!!d.ativo;lAt.append(document.createTextNode(' Pergunta ativa (visível para os operadores)'));
+    let prevBtn=btn(f,'Atualizar pré-visualização',()=>{
+      let dd=collectPergunta();$('previewBox').innerHTML=perguntaPreviewHTML(dd);
+    },'secondary');
+    function collectPergunta(){
+      return {texto:vals.texto.value.trim(),alternativas:altInputs.map(i=>i.value.trim()),correta:Number(selC.value),justificativa:vals.justificativa.value.trim(),fundamento:vals.fundamento.value,dificuldade:vals.dificuldade.value,ordem:vals.ordem.value===''?'':Number(vals.ordem.value),ambiente:selA.value,ativo:chk.checked};
+    }
+    $('previewBox').innerHTML=perguntaPreviewHTML(d);
+    edit.collect=collectPergunta;
+    edit.save=async()=>{
+      let dd=collectPergunta();
+      if(!dd.texto)throw Error('Informe o texto da pergunta.');
+      if(dd.alternativas.some(a=>!a))throw Error('Preencha as 4 alternativas.');
+      let conteudo={pergunta:dd.texto,texto:dd.texto,alternativas:dd.alternativas,correta:dd.correta,resposta_correta:dd.correta,justificativa:dd.justificativa,fundamento:dd.fundamento,dificuldade:dd.dificuldade,ordem:dd.ordem,ambiente:dd.ambiente,ativo:dd.ativo};
+      let payload={ambiente:dd.ambiente,ativo:dd.ativo,nome:dd.texto.slice(0,120),conteudo};
+      let minimal={ambiente:dd.ambiente,conteudo,ativo:dd.ativo};
+      let antes=x?parseConteudo(x):null;
+      let id=await saveRow('fsp_perguntas',x?x.id:null,payload,minimal);
+      await audit('fsp_perguntas',x?'editar':'criar',id,antes,conteudo);
+      refreshCache('fsp_perguntas');
+    };
+    $('editor').showModal();
+  }
+}
+/* ---------- Banco de Cenários ---------- */
+function cenarioData(x){
+  let c=parseConteudo(x);
+  let list=v=>Array.isArray(v)?v:(typeof v==='string'?v.split('\n').map(s=>s.trim()).filter(Boolean):[]);
+  return {
+    titulo:c.titulo||c.nome||x.nome||'',
+    situacao:c.situacao||c.descricao||'',
+    riscos:list(c.riscos),
+    barreiras:list(c.barreiras),
+    decisao:c.decisao_esperada||c.decisao||c.resposta_esperada||'',
+    alternativas:list(c.alternativas_decisao||c.alternativas),
+    consequencias:c.consequencias||c.consequencia||'',
+    fundamento:c.fundamento||FUNDAMENTOS[0],
+    ambiente:x.ambiente||'CAMPO',
+    ativo:x.ativo!==false,
+  };
+}
+function cenarioPreviewHTML(d){
+  let h='<div class="preview"><h3>Pré-visualização — como o operador verá</h3><p><strong>'+esc(d.titulo||'(sem título)')+'</strong></p>';
+  if(d.situacao)h+='<p><strong>Situação:</strong> '+esc(d.situacao)+'</p>';
+  if(d.riscos.length)h+='<p><strong>Riscos:</strong></p><ul>'+d.riscos.map(r=>'<li>'+esc(r)+'</li>').join('')+'</ul>';
+  if(d.barreiras.length)h+='<p><strong>Barreiras:</strong></p><ul>'+d.barreiras.map(r=>'<li>'+esc(r)+'</li>').join('')+'</ul>';
+  if(d.alternativas.length)h+='<p><strong>Alternativas de decisão:</strong></p>'+d.alternativas.map((a,i)=>'<div class="alt"><strong>'+String.fromCharCode(65+i)+')</strong> '+esc(a)+'</div>').join('');
+  if(d.decisao)h+='<p><strong>Decisão esperada:</strong> '+esc(d.decisao)+'</p>';
+  if(d.consequencias)h+='<p><strong>Consequências:</strong> '+esc(d.consequencias)+'</p>';
+  h+='<p><small>Fundamento: '+esc(d.fundamento)+' • Ambiente: '+esc(d.ambiente)+'</small></p></div>';
+  return h;
+}
+async function renderCenarios(p,list){
+  let filtroAmb='';
+  let wrap=node('div',null,p);
+  let bar=node('div',null,wrap);
+  let selAmb=node('select',null,bar);
+  let o0=node('option','Todos os ambientes',selAmb);o0.value='';
+  for(let e of AMBIENTES){let o=node('option',e,selAmb);o.value=e}
+  let body=node('div',null,wrap);
+  function draw(){
+    body.replaceChildren();
+    let rows=list.filter(x=>{let d=cenarioData(x);if(filtroAmb&&d.ambiente!==filtroAmb)return false;return visibleEnv(d.ambiente)});
+    if(!rows.length)node('p','Nenhum cenário neste filtro. Cadastre o primeiro cenário com o botão abaixo — sem edição de JSON.',body);
+    table(body,['Título','Fundamento','Ambiente','Ativo','Ações'],rows.map(x=>{
+      let d=cenarioData(x);let c=node('div');
+      btn(c,'Editar',()=>openCenario(x));
+      btn(c,d.ativo?'Desativar':'Ativar',async()=>{let antes={ativo:x.ativo};await saveRow('fsp_cenarios',x.id,{ativo:!d.ativo,conteudo:Object.assign({},parseConteudo(x),{ativo:!d.ativo})},{ativo:!d.ativo});await audit('fsp_cenarios',d.ativo?'desativar':'ativar',x.id,antes,{ativo:!d.ativo});refreshCache('fsp_cenarios');await render()});
+      btn(c,'Duplicar',async()=>{let nc=Object.assign({},parseConteudo(x),{titulo:(d.titulo||'')+' (cópia)'});let payload={ambiente:d.ambiente,ativo:false,nome:String(d.titulo||'').slice(0,120),conteudo:nc};let id=await saveRow('fsp_cenarios',null,payload,{ambiente:d.ambiente,conteudo:nc,ativo:false});await audit('fsp_cenarios','duplicar',id,null,payload);refreshCache('fsp_cenarios');await render()});
+      btn(c,'Excluir',async()=>{if(confirm('Excluir definitivamente este cenário? Prefira desativar para preservar o histórico.')){await audit('fsp_cenarios','excluir',x.id,parseConteudo(x),null);await deleteRow('fsp_cenarios',x.id);refreshCache('fsp_cenarios');await render()}},'danger');
+      btn(c,'Pré-visualizar',()=>{$('editTitle').textContent='Pré-visualização do cenário';$('fields').replaceChildren();$('previewBox').innerHTML=cenarioPreviewHTML(d);$('saveBtn').hidden=true;$('editor').showModal()});
+      return [d.titulo||'—',d.fundamento,d.ambiente,d.ativo?'Sim':'Não',c];
+    }));
+  }
+  selAmb.onchange=()=>{filtroAmb=selAmb.value;draw()};
+  btn(bar,'Novo cenário',()=>openCenario(null));
+  draw();
+  function openCenario(x){
+    let d=x?cenarioData(x):{titulo:'',situacao:'',riscos:[],barreiras:[],decisao:'',alternativas:['','',''],consequencias:'',fundamento:FUNDAMENTOS[0],ambiente:($('env').value==='GERAL'?'CAMPO':$('env').value),ativo:true};
+    edit={type:'cenario',x};
+    $('editTitle').textContent=x?'Editar cenário':'Novo cenário';
+    let f=$('fields');f.replaceChildren();$('previewBox').innerHTML='';$('saveBtn').hidden=false;
+    let vals={};
+    function row(labelText,key,tag,opts){
+      let l=node('label',null,f);node('span',labelText,l);
+      let inp=node(tag||'input',null,l);
+      if(opts&&opts.required)inp.required=true;
+      if(opts&&opts.placeholder)inp.placeholder=opts.placeholder;
+      inp.value=d[key]??'';
+      if(tag==='select'){for(let o of opts.options){let op=node('option',o,inp);op.value=o}inp.value=d[key]}
+      vals[key]=inp;return inp;
+    }
+    row('Título','titulo','input',{required:true});
+    row('Situação operacional','situacao','textarea',{required:true,placeholder:'Descreva a situação que o operador encontrará'});
+    row('Riscos (um por linha)','riscos','textarea',{placeholder:'Ex.: perda de contenção\nEx.: atmosfera inflamável'});
+    row('Barreiras (uma por linha)','barreiras','textarea',{placeholder:'Ex.: PSV\nEx.: detector de gás'});
+    row('Decisão esperada','decisao','textarea',{required:true,placeholder:'Qual é a decisão correta do operador?'});
+    row('Alternativas de decisão (uma por linha)','alternativas','textarea',{placeholder:'Uma alternativa por linha — inclua a decisão esperada entre elas'});
+    row('Consequências','consequencias','textarea',{placeholder:'O que acontece se a decisão for errada?'});
+    row('Fundamento','fundamento','select',{options:FUNDAMENTOS});
+    let lA=node('label',null,f);node('span','Ambiente',lA);
+    let selA=node('select',null,lA);
+    for(let e of AMBIENTES.filter(e=>roles.includes('GERAL')||roles.includes(e))){let o=node('option',e,selA);o.value=e}
+    selA.value=d.ambiente;
+    let lAt=node('label',null,f);let chk=node('input',null,lAt);chk.type='checkbox';chk.checked=!!d.ativo;lAt.append(document.createTextNode(' Cenário ativo (visível para os operadores)'));
+    vals.riscos.value=d.riscos.join('\n');vals.barreiras.value=d.barreiras.join('\n');vals.alternativas.value=d.alternativas.join('\n');
+    function collect(){
+      let lines=v=>v.split('\n').map(s=>s.trim()).filter(Boolean);
+      return {titulo:vals.titulo.value.trim(),situacao:vals.situacao.value.trim(),riscos:lines(vals.riscos.value),barreiras:lines(vals.barreiras.value),decisao:vals.decisao.value.trim(),alternativas:lines(vals.alternativas.value),consequencias:vals.consequencias.value.trim(),fundamento:vals.fundamento.value,ambiente:selA.value,ativo:chk.checked};
+    }
+    btn(f,'Atualizar pré-visualização',()=>{$('previewBox').innerHTML=cenarioPreviewHTML(collect())},'secondary');
+    $('previewBox').innerHTML=cenarioPreviewHTML(d);
+    edit.collect=collect;
+    edit.save=async()=>{
+      let dd=collect();
+      if(!dd.titulo)throw Error('Informe o título do cenário.');
+      if(!dd.situacao)throw Error('Descreva a situação operacional.');
+      if(!dd.decisao)throw Error('Informe a decisão esperada.');
+      let conteudo={titulo:dd.titulo,situacao:dd.situacao,riscos:dd.riscos,barreiras:dd.barreiras,decisao_esperada:dd.decisao,decisao:dd.decisao,alternativas_decisao:dd.alternativas,alternativas:dd.alternativas,consequencias:dd.consequencias,fundamento:dd.fundamento,ambiente:dd.ambiente,ativo:dd.ativo};
+      let payload={ambiente:dd.ambiente,ativo:dd.ativo,nome:dd.titulo.slice(0,120),conteudo};
+      let minimal={ambiente:dd.ambiente,conteudo,ativo:dd.ativo};
+      let antes=x?parseConteudo(x):null;
+      let id=await saveRow('fsp_cenarios',x?x.id:null,payload,minimal);
+      await audit('fsp_cenarios',x?'editar':'criar',id,antes,conteudo);
+      refreshCache('fsp_cenarios');
+    };
+    $('editor').showModal();
+  }
+}
+/* ---------- Cadastro de Áreas ---------- */
+async function renderAreas(p,list){
+  node('p','Áreas e estações vinculadas ao ambiente. Desativar preserva o histórico: áreas com avaliações vinculadas nunca são excluídas fisicamente.',p);
+  let avaliacoes=cache.avaliacoes||await all('avaliacoes','criado_em');
+  cache.avaliacoes=avaliacoes;
+  let body=node('div',null,p);
+  function draw(){
+    body.replaceChildren();
+    if(!list.length)node('p','Nenhuma área cadastrada.',body);
+    table(body,['Nome','Ambiente','Ativo','Avaliações vinculadas','Ações'],list.map(x=>{
+      let nome=field(x,'nome')||'—';
+      let vinculadas=avaliacoes.filter(a=>areaOf(a)===nome).length;
+      let c=node('div');
+      btn(c,'Editar',()=>openArea(x));
+      btn(c,x.ativo===false?'Ativar':'Desativar',async()=>{let antes={ativo:x.ativo};await saveRow('fsp_areas',x.id,{ativo:x.ativo===false},{ativo:x.ativo===false});await audit('fsp_areas',x.ativo===false?'ativar':'desativar',x.id,antes,{ativo:x.ativo===false});refreshCache('fsp_areas');await render()});
+      btn(c,'Excluir',async()=>{
+        if(vinculadas>0){msg('Esta área possui '+vinculadas+' avaliação(ões) vinculada(s) e não pode ser excluída. Use Desativar para preservar o histórico.');return}
+        if(confirm('Excluir definitivamente esta área?')){await audit('fsp_areas','excluir',x.id,x,null);await deleteRow('fsp_areas',x.id);refreshCache('fsp_areas');await render()}
+      },'danger');
+      return [nome,x.ambiente||'—',x.ativo===false?'Não':'Sim',vinculadas,c];
+    }));
+  }
+  btn(p,'Nova área',()=>openArea(null));
+  draw();
+  function openArea(x){
+    edit={type:'area',x};
+    $('editTitle').textContent=x?'Editar área':'Nova área';
+    let f=$('fields');f.replaceChildren();$('previewBox').innerHTML='';$('saveBtn').hidden=false;
+    let lN=node('label',null,f);node('span','Nome da área / estação',lN);
+    let inNome=node('input',null,lN);inNome.required=true;inNome.value=field(x,'nome')||'';
+    let lA=node('label',null,f);node('span','Ambiente',lA);
+    let selA=node('select',null,lA);
+    for(let e of AMBIENTES.filter(e=>roles.includes('GERAL')||roles.includes(e))){let o=node('option',e,selA);o.value=e}
+    selA.value=x?x.ambiente:($('env').value==='GERAL'?'CAMPO':$('env').value);
+    let lAt=node('label',null,f);let chk=node('input',null,lAt);chk.type='checkbox';chk.checked=x?x.ativo!==false:true;lAt.append(document.createTextNode(' Área ativa'));
+    edit.save=async()=>{
+      let nome=inNome.value.trim();if(!nome)throw Error('Informe o nome da área.');
+      let payload={nome,ambiente:selA.value,ativo:chk.checked};
+      let antes=x?{nome:field(x,'nome'),ambiente:x.ambiente,ativo:x.ativo}:null;
+      let id=await saveRow('fsp_areas',x?x.id:null,payload,payload);
+      await audit('fsp_areas',x?'editar':'criar',id,antes,payload);
+      refreshCache('fsp_areas');
+    };
+    $('editor').showModal();
+  }
+}
+/* ---------- Planos de Ação ---------- */
+const PLANO_STATUS=['Aberta','Em andamento','Concluída','Cancelada'];
+const PLANO_PRIORIDADE=['Baixa','Média','Alta','Crítica'];
+function planoData(x){
+  let c=parseConteudo(x);
+  return {
+    ambiente:x.ambiente||c.ambiente||'CAMPO',
+    area:field(x,'area','area_estacao')||c.area||'',
+    fundamento:x.fundamento||c.fundamento||FUNDAMENTOS[0],
+    problema:field(x,'problema')||c.problema||'',
+    acao:field(x,'acao')||c.acao||'',
+    responsavel:field(x,'responsavel')||c.responsavel||'',
+    abertura:field(x,'abertura','data_abertura')||c.abertura||'',
+    prazo:field(x,'prazo','data_prazo')||c.prazo||'',
+    prioridade:x.prioridade||c.prioridade||'Média',
+    status:x.status||c.status||'Aberta',
+    evidencias:field(x,'evidencias')||c.evidencias||'',
+    conclusao:field(x,'conclusao')||c.conclusao||'',
+    eficacia:field(x,'eficacia','avaliacao_eficacia')||c.eficacia||'',
+  };
+}
+async function renderPlanos(p,list){
+  let hoje=new Date().toISOString().slice(0,10);
+  let isAberta=x=>{let d=planoData(x);return d.status!=='Concluída'&&d.status!=='Cancelada'};
+  let abertas=list.filter(isAberta).length;
+  let concluidas=list.filter(x=>planoData(x).status==='Concluída').length;
+  let emAndamento=list.filter(x=>planoData(x).status==='Em andamento').length;
+  let atrasadas=list.filter(x=>{let d=planoData(x);return isAberta(x)&&d.prazo&&d.prazo<hoje}).length;
+  let m=node('div',null,p);m.className='metrics';
+  for(let [k,v] of [['Abertas',abertas],['Em andamento',emAndamento],['Concluídas',concluidas],['Atrasadas',atrasadas]]){
+    let c=node('div',null,m);c.className='metric';node('small',k,c);node('strong',String(v),c)}
+  let body=node('div',null,p);
+  function draw(){
+    body.replaceChildren();
+    if(!list.length)node('p','Nenhum plano de ação cadastrado.',body);
+    table(body,['Ambiente','Área','Fundamento','Problema','Ação','Responsável','Prazo','Prioridade','Status','Ações'],list.map(x=>{
+      let d=planoData(x);let c=node('div');
+      btn(c,'Editar',()=>openPlano(x));
+      btn(c,'Excluir',async()=>{if(confirm('Excluir definitivamente este plano de ação?')){await audit('fsp_planos_acao','excluir',x.id,planoData(x),null);await deleteRow('fsp_planos_acao',x.id);refreshCache('fsp_planos_acao');await render()}},'danger');
+      let atraso=isAberta(x)&&d.prazo&&d.prazo<hoje?' (atrasado)':'';
+      return [d.ambiente,d.area||'—',d.fundamento,d.problema||'—',d.acao||'—',d.responsavel||'—',d.prazo||'—',d.prioridade,d.status+atraso,c];
+    }));
+  }
+  btn(p,'Novo plano de ação',()=>openPlano(null));
+  draw();
+  function openPlano(x){
+    let d=x?planoData(x):{ambiente:($('env').value==='GERAL'?'CAMPO':$('env').value),area:'',fundamento:FUNDAMENTOS[0],problema:'',acao:'',responsavel:'',abertura:new Date().toISOString().slice(0,10),prazo:'',prioridade:'Média',status:'Aberta',evidencias:'',conclusao:'',eficacia:''};
+    edit={type:'plano',x};
+    $('editTitle').textContent=x?'Editar plano de ação':'Novo plano de ação';
+    let f=$('fields');f.replaceChildren();$('previewBox').innerHTML='';$('saveBtn').hidden=false;
+    let vals={};
+    function row(labelText,key,tag,opts){
+      let l=node('label',null,f);node('span',labelText,l);
+      let inp=node(tag||'input',null,l);
+      if(opts&&opts.type)inp.type=opts.type;
+      if(opts&&opts.required)inp.required=true;
+      inp.value=d[key]??'';
+      if(tag==='select'){for(let o of opts.options){let op=node('option',o,inp);op.value=o}inp.value=d[key]}
+      vals[key]=inp;return inp;
+    }
+    let lA=node('label',null,f);node('span','Ambiente',lA);
+    let selA=node('select',null,lA);
+    for(let e of AMBIENTES.filter(e=>roles.includes('GERAL')||roles.includes(e))){let o=node('option',e,selA);o.value=e}
+    selA.value=d.ambiente;
+    row('Área / estação','area','input',{});
+    row('Fundamento','fundamento','select',{options:FUNDAMENTOS});
+    row('Problema identificado','problema','textarea',{required:true});
+    row('Ação','acao','textarea',{required:true});
+    row('Responsável','responsavel','input',{required:true});
+    row('Data de abertura','abertura','input',{type:'date'});
+    row('Prazo','prazo','input',{type:'date'});
+    row('Prioridade','prioridade','select',{options:PLANO_PRIORIDADE});
+    row('Status','status','select',{options:PLANO_STATUS});
+    row('Evidências','evidencias','textarea',{});
+    row('Conclusão','conclusao','textarea',{});
+    row('Avaliação de eficácia','eficacia','textarea',{placeholder:'A ação foi eficaz? Como foi verificado?'});
+    edit.save=async()=>{
+      let dd={ambiente:selA.value,area:vals.area.value.trim(),fundamento:vals.fundamento.value,problema:vals.problema.value.trim(),acao:vals.acao.value.trim(),responsavel:vals.responsavel.value.trim(),abertura:vals.abertura.value,prazo:vals.prazo.value,prioridade:vals.prioridade.value,status:vals.status.value,evidencias:vals.evidencias.value.trim(),conclusao:vals.conclusao.value.trim(),eficacia:vals.eficacia.value.trim()};
+      if(!dd.problema||!dd.acao||!dd.responsavel)throw Error('Preencha problema, ação e responsável.');
+      let payload=Object.assign({},dd,{conteudo:dd});
+      let minimal={ambiente:dd.ambiente,conteudo:dd};
+      let antes=x?planoData(x):null;
+      let id=await saveRow('fsp_planos_acao',x?x.id:null,payload,minimal);
+      await audit('fsp_planos_acao',x?'editar':'criar',id,antes,dd);
+      refreshCache('fsp_planos_acao');
+    };
+    $('editor').showModal();
+  }
+}
+/* ---------- Usuários e Permissões ---------- */
+async function renderUsuarios(p,list){
+  node('p','Papéis lidos de fsp_administradores. A criação de usuário (e-mail/senha) é feita no Supabase Auth — aqui só se registra e gerencia o papel do usuário já existente. Informe o UUID do usuário (coluna usuario_id), conforme o cadastro no Auth.',p);
+  let body=node('div',null,p);
+  function draw(){
+    body.replaceChildren();
+    if(!list.length)node('p','Nenhum administrador registrado em fsp_administradores.',body);
+    table(body,['Usuário (usuario_id)','Ambiente','Ativo','Ações'],list.map(x=>{
+      let c=node('div');
+      btn(c,x.ativo===false?'Ativar':'Desativar',async()=>{let antes={ativo:x.ativo};await saveRow('fsp_administradores',x.id,{ativo:x.ativo===false},{ativo:x.ativo===false});await audit('fsp_administradores',x.ativo===false?'ativar':'desativar',x.id,antes,{ativo:x.ativo===false});refreshCache('fsp_administradores');await render()});
+      btn(c,'Alterar ambiente',()=>openUsuario(x));
+      btn(c,'Excluir',async()=>{if(confirm('Excluir este registro de papel? O usuário do Auth não é excluído por aqui.')){await audit('fsp_administradores','excluir',x.id,x,null);await deleteRow('fsp_administradores',x.id);refreshCache('fsp_administradores');await render()}},'danger');
+      return [field(x,'usuario_id')||'—',x.ambiente||'—',x.ativo===false?'Não':'Sim',c];
+    }));
+  }
+  btn(p,'Registrar papel de usuário',()=>openUsuario(null));
+  draw();
+  function openUsuario(x){
+    edit={type:'usuario',x};
+    $('editTitle').textContent=x?'Alterar ambiente do usuário':'Registrar papel de usuário';
+    let f=$('fields');f.replaceChildren();$('previewBox').innerHTML='';$('saveBtn').hidden=false;
+    let lU=node('label',null,f);node('span','UUID do usuário (usuario_id no Supabase Auth)',lU);
+    let inU=node('input',null,lU);inU.required=true;inU.value=field(x,'usuario_id')||'';inU.disabled=!!x;
+    let lA=node('label',null,f);node('span','Ambiente (papel)',lA);
+    let selA=node('select',null,lA);
+    for(let e of ['GERAL','CAMPO','ESTACOES']){let o=node('option',e,selA);o.value=e}
+    selA.value=x?x.ambiente:'CAMPO';
+    let lAt=node('label',null,f);let chk=node('input',null,lAt);chk.type='checkbox';chk.checked=x?x.ativo!==false:true;lAt.append(document.createTextNode(' Papel ativo'));
+    edit.save=async()=>{
+      let payload={usuario_id:inU.value.trim(),ambiente:selA.value,ativo:chk.checked};
+      if(!payload.usuario_id)throw Error('Informe o UUID do usuário.');
+      let antes=x?{usuario_id:field(x,'usuario_id'),ambiente:x.ambiente,ativo:x.ativo}:null;
+      let id=await saveRow('fsp_administradores',x?x.id:null,payload,payload);
+      await audit('fsp_administradores',x?'editar':'criar',id,antes,payload);
+      refreshCache('fsp_administradores');
+    };
+    $('editor').showModal();
+  }
+}
+/* ---------- Auditoria ---------- */
+async function renderAuditoria(p,list){
+  node('p','Registros de fsp_auditoria, mais recentes primeiro. Toda operação de escrita deste Painel tenta gravar aqui; falhas de auditoria não bloqueiam a operação e aparecem como aviso no topo da página.',p);
+  if(!list.length){node('p','Nenhum registro de auditoria.',p);return}
+  let rows=[...list].sort((a,b)=>String(dataOf(b)).localeCompare(String(dataOf(a)))).slice(0,500);
+  table(p,['Data','Usuário','Ambiente','Tabela','Operação','Registro','Anterior / posterior'],rows.map(x=>[
+    dataOf(x)?String(dataOf(x)).slice(0,19).replace('T',' '):'—',
+    field(x,'usuario')||field(x,'usuario_id')||'—',
+    x.ambiente||'—',field(x,'tabela')||'—',field(x,'operacao')||'—',field(x,'registro_id')||'—',
+    [field(x,'conteudo_anterior'),field(x,'conteudo_posterior')].filter(Boolean).join(' → ').slice(0,200)||'—'
+  ]));
+}
+/* ---------- Relatórios ---------- */
+async function renderRelatorios(p,list){
+  renderFilters(p,list,()=>render());
+  let f=filteredAvaliacoes(list);
+  node('h3','Relatório executivo',p);
+  if(insufficient(p,f))return;
+  let scores=f.map(scoreOf).filter(v=>v!==null);
+  let media=scores.length?(scores.reduce((a,b)=>a+b,0)/scores.length):null;
+  let aprov=f.filter(x=>{let s=scoreOf(x);return s!==null&&s>=config.aprovacao}).length;
+  node('p','Período: '+(dashFilters.inicio||'—')+' a '+(dashFilters.fim||'—')+' • Ambiente: '+(dashFilters.ambiente||'todos')+' • Total de avaliações: '+f.length+' • Participantes únicos: '+new Set(f.map(x=>matriculaOf(x)||nomeOf(x))).size+' • Média geral: '+(media!==null?media.toFixed(1)+'%':'—')+' • Aprovação (>= '+config.aprovacao+'%): '+(scores.length?(aprov/scores.length*100).toFixed(1)+'%':'—'),p);
+  node('h3','Por ambiente',p);
+  table(p,['Ambiente','Avaliações','Média'],groupBy(f,x=>x.ambiente||'Não informado').map(([k,v])=>[k,v.length,avgFmt(v)]));
+  node('h3','Por área / estação',p);
+  table(p,['Área / estação','Avaliações','Média','Fundamento com pior desempenho'],groupBy(f,areaOf).map(([k,v])=>[k,v.length,avgFmt(v),worstFundamento(v)]));
+  node('h3','Por fundamento',p);
+  let rates=fundamentoRates(f);
+  if(rates.every(r=>r.taxa===null))node('p','Sem detalhe por fundamento nos registros.',p);
+  else table(p,['Fundamento','Taxa de acerto'],rates.map(r=>[r.fundamento,r.taxa===null?'—':r.taxa.toFixed(1)+'%']));
+  node('h3','Questões com maior índice de erro',p);
+  let errMap=new Map();
+  for(let x of f){for(let r of respostasList(x)){
+    let label=field(r,'enunciado','pergunta','texto','titulo','questao')||field(r,'pergunta_id','questao_id','id')||'Questão sem identificação';
+    let certa=(r.correta===true||r.certa===true||r.acerto===true||r.correto===true);
+    let e=errMap.get(label)||{erros:0,total:0};e.total++;if(!certa)e.erros++;errMap.set(label,e);
+  }}
+  let errs=[...errMap.entries()].sort((a,b)=>(b[1].erros/b[1].total)-(a[1].erros/a[1].total)).slice(0,10);
+  if(!errs.length)node('p','Sem detalhe por questão nos registros.',p);
+  else table(p,['Questão','Erros','Total','% erro'],errs.map(([k,v])=>[k,v.erros,v.total,(v.erros/v.total*100).toFixed(1)+'%']));
+  let row=node('div',null,p);row.className='noprint';
+  btn(row,'Exportar CSV (avaliações filtradas)',()=>{
+    let head=['data','nome','matricula','empresa','area_estacao','turno','ambiente','nota','status'];
+    let csv=[head.join(';')];
+    for(let x of f){csv.push(head.map(h=>{let v=h==='area_estacao'?areaOf(x):(h==='data'?dataOf(x):field(x,h));return '"'+String(v??'').replace(/"/g,'""')+'"'}).join(';'))}
+    let blob=new Blob(['\ufeff'+csv.join('\n')],{type:'text/csv;charset=utf-8'});
+    let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='relatorio-interage-fsp.csv';a.click();URL.revokeObjectURL(a.href);
+  });
+  btn(row,'Imprimir / salvar PDF',()=>window.print(),'secondary');
+  node('p','A exportação inclui apenas os campos necessários ao relatório e só está disponível para o perfil autenticado neste Painel (LGPD).',p);
+}
+/* ---------- Configurações ---------- */
+function renderConfig(p){
+  node('p','Configurações locais deste Painel (navegador). Não há tabela de configurações no Supabase: estes valores são guardados em localStorage neste navegador até haver tabela própria. Não afetam Campo/Estações.',p);
+  let form=node('form',null,p);
+  function numRow(labelText,key,min,max){
+    let l=node('label',null,form);node('span',labelText,l);
+    let i=node('input',null,l);i.type='number';i.min=min;i.max=max;i.required=true;i.value=config[key];
+    return i;
+  }
+  let inAprov=numRow('Faixa de aprovação — nota mínima para aprovação (%)', 'aprovacao',0,100);
+  let inReforco=numRow('Reforço — nota mínima da faixa de reforço (%) (abaixo disso é crítico)', 'reforcoMin',0,100);
+  let inAmostra=numRow('Mapa de Aprendizagem — tamanho mínimo de amostra (avaliações por área)', 'minAmostra',1,100);
+  node('p','Classificação atual: aprovado >= '+config.aprovacao+'%, reforço '+config.reforcoMin+'–'+(config.aprovacao-1)+'%, crítico < '+config.reforcoMin+'%.',form);
+  btn(form,'Salvar configurações',()=>{
+    let a=Number(inAprov.value),r=Number(inReforco.value),m=Number(inAmostra.value);
+    if(isNaN(a)||a<0||a>100)throw Error('Aprovação deve ser de 0 a 100.');
+    if(isNaN(r)||r<0||r>=a)throw Error('Reforço deve ser menor que a aprovação.');
+    if(isNaN(m)||m<1)throw Error('Amostra mínima deve ser ao menos 1.');
+    config={aprovacao:a,reforcoMin:r,minAmostra:m};
+    localStorage.setItem('interage_fsp_painel_config_v3',JSON.stringify(config));
+    msg('Configurações salvas neste navegador.');
+    render();
+  });
+}
+/* ---------- Editor genérico ---------- */
+$('editForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  try{
+    if(edit&&edit.save){await edit.save()}
+    $('editor').close();edit=null;msg('Registro salvo.');await render();
+  }catch(err){msg('Não foi possível salvar: '+err.message)}
+});
+$('cancelBtn').onclick=()=>{$('editor').close();edit=null};
+$('editor').addEventListener('close',()=>{if(edit&&edit.type&&$('saveBtn').hidden){$('saveBtn').hidden=false;edit=null}});
+/* ---------- Auth ---------- */
+$('loginForm').onsubmit=async e=>{
+  e.preventDefault();
+  try{
+    msg('');
+    let {data,error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});
+    if(error)throw error;
+    let user=data.user;
+    let r=await get(db.from('fsp_administradores').select('ambiente,ativo').eq('usuario_id',user.id).eq('ativo',true));
+    roles=r.map(x=>x.ambiente);
+    if(!roles.length)throw Error('Acesso administrativo não autorizado.');
+    currentUser=user;
+    $('env').replaceChildren();
+    let envs=['GERAL','CAMPO','ESTACOES'].filter(v=>roles.includes('GERAL')||roles.includes(v)||(v==='GERAL'&&roles.includes('CAMPO')&&roles.includes('ESTACOES')));
+    for(let v of envs){let o=node('option',v,$('env'));o.value=v}
+    $('identity').textContent=user.email+' • Papel: '+roles.join(', ');
+    $('password').value='';
+    $('login').hidden=true;$('app').hidden=false;
+    tab='Dashboard Geral';buildNav();await render();
+  }catch(err){await db.auth.signOut();roles=[];currentUser=null;msg(err.message)}
+};
+$('forgotBtn').onclick=async()=>{
+  let email=$('email').value.trim();
+  if(!email){msg('Informe o e-mail no campo acima para receber o link de redefinição de senha.');return}
+  try{
+    let {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.href});
+    if(error)throw error;
+    msg('Link de redefinição de senha enviado para '+email+'. Verifique a caixa de entrada.');
+  }catch(err){msg('Não foi possível enviar o link: '+err.message)}
+};
+$('logout').onclick=async()=>{
+  ++serial;await db.auth.signOut();roles=[];currentUser=null;cache={avaliacoes:null,perguntas:null,cenarios:null,areas:null,planos:null,admins:null,auditoria:null};
+  $('content').replaceChildren();$('identity').textContent='';$('app').hidden=true;$('login').hidden=false;msg('');auditWarnings=[];showAuditWarn();
+};
+$('env').onchange=()=>{cache.avaliacoes=null;cache.perguntas=null;cache.cenarios=null;cache.planos=null;render()};
+</script>
+</body>
+</html>
