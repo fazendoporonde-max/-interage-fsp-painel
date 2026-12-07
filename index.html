@@ -99,7 +99,7 @@ main,section,.scroll{min-width:0;max-width:100%}
 
 <dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><div id="fields"></div><div id="previewBox"></div><p><button type="submit" id="saveBtn">Salvar</button><button type="button" id="cancelBtn" class="secondary">Cancelar</button></p></form></dialog>
 
-<p><small>Versão de homologação v3.20 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
+<p><small>Versão de homologação v3.21 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
 </main>
 
 <script type="module">
@@ -146,7 +146,7 @@ async function all(t,orderCol){let a=[];for(let i=0;;i+=500){let p=new URLSearch
 async function allNoScope(t,orderCol){let a=[];for(let i=0;;i+=500){let p=new URLSearchParams({select:'*',limit:'500',offset:String(i)});if(orderCol)p.set('order',orderCol);let b=await restGet(t+'?'+p.toString());a.push(...b);if(b.length<500)return a}}
 async function audit(tabela,operacao,registroId,antes,depois){
   try{
-    let payload={tabela,operacao,registro_id:registroId,ambiente:visibleEnv('CAMPO')&&visibleEnv('ESTACOES')?($('env').value||'GERAL'):($('env').value||'GERAL'),usuario:currentUser?currentUser.email:'',usuario_id:currentUser?currentUser.id:null,conteudo_anterior:antes?JSON.stringify(antes).slice(0,2000):null,conteudo_posterior:depois?JSON.stringify(depois).slice(0,2000):null};
+    let payload={tabela,operacao,registro_id:registroId,ambiente:visibleEnv('CAMPO')&&visibleEnv('ESTACOES')?($('env').value||'GERAL'):($('env').value||'GERAL'),usuario:currentUser?currentUser.email:'',usuario_id:currentUser?currentUser.id:null,antes:antes?JSON.stringify(antes).slice(0,2000):null,depois:depois?JSON.stringify(depois).slice(0,2000):null};
     await rest('POST','fsp_auditoria',payload);
   }catch(e1){
     try{await rest('POST','fsp_auditoria',{tabela,operacao,registro_id:registroId})}
@@ -476,9 +476,9 @@ async function renderPerguntas(p,list){
     table(body,['Ordem','Pergunta','Fundamento','Dificuldade','Ambiente','Ativo','Ações'],rows.map(x=>{
       let d=perguntaData(x);let c=node('div');
       btn(c,'Editar',()=>openPergunta(x));
-      btn(c,d.ativo?'Desativar':'Ativar',async()=>{let antes={ativo:x.ativo};await saveRow('fsp_perguntas',x.id,{ativo:!d.ativo,conteudo:Object.assign({},parseConteudo(x),{ativo:!d.ativo})},{ativo:!d.ativo});await audit('fsp_perguntas',d.ativo?'desativar':'ativar',x.id,antes,{ativo:!d.ativo});refreshCache('fsp_perguntas');await render()});
-      btn(c,'Duplicar',async()=>{let nc=Object.assign({},parseConteudo(x),{pergunta:(d.texto||'')+' (cópia)'});let payload={ambiente:d.ambiente,ativo:false,nome:String(d.texto||'').slice(0,120),conteudo:nc};let id=await saveRow('fsp_perguntas',null,payload,{ambiente:d.ambiente,conteudo:nc,ativo:false});await audit('fsp_perguntas','duplicar',id,null,payload);refreshCache('fsp_perguntas');await render()});
-      btn(c,'Excluir',async()=>{if(confirm('Excluir definitivamente esta pergunta? Prefira desativar para preservar o histórico.')){await audit('fsp_perguntas','excluir',x.id,parseConteudo(x),null);await deleteRow('fsp_perguntas',x.id);refreshCache('fsp_perguntas');await render()}},'danger');
+      btn(c,d.ativo?'Desativar':'Ativar',async()=>{let antes={ativo:x.ativo};await saveRow('fsp_perguntas',x.id,{ativo:!d.ativo,conteudo:Object.assign({},parseConteudo(x),{ativo:!d.ativo})},{ativo:!d.ativo});await audit('fsp_perguntas',d.ativo?'DESATIVAR':'ATIVAR',x.id,antes,{ativo:!d.ativo});refreshCache('fsp_perguntas');await render()});
+      btn(c,'Duplicar',async()=>{let nc=Object.assign({},parseConteudo(x),{pergunta:(d.texto||'')+' (cópia)'});let payload={ambiente:d.ambiente,ativo:false,nome:String(d.texto||'').slice(0,120),conteudo:nc};let id=await saveRow('fsp_perguntas',null,payload,{ambiente:d.ambiente,conteudo:nc,ativo:false});await audit('fsp_perguntas','INSERT',id,null,payload);refreshCache('fsp_perguntas');await render()});
+      btn(c,'Excluir',async()=>{if(confirm('Excluir definitivamente esta pergunta? Prefira desativar para preservar o histórico.')){await audit('fsp_perguntas','DELETE',x.id,parseConteudo(x),null);await deleteRow('fsp_perguntas',x.id);refreshCache('fsp_perguntas');await render()}},'danger');
       btn(c,'Pré-visualizar',()=>{let dlg=$('editor');$('editTitle').textContent='Pré-visualização da pergunta';$('fields').replaceChildren();$('previewBox').innerHTML=perguntaPreviewHTML(d);$('saveBtn').hidden=true;dlg.showModal()});
       return [d.ordem===''?'—':d.ordem,d.texto,d.fundamento,d.dificuldade,d.ambiente,d.ativo?'Sim':'Não',c];
     }));
@@ -537,7 +537,7 @@ async function renderPerguntas(p,list){
       let minimal={ambiente:dd.ambiente,conteudo,ativo:dd.ativo};
       let antes=x?parseConteudo(x):null;
       let id=await saveRow('fsp_perguntas',x?x.id:null,payload,minimal);
-      await audit('fsp_perguntas',x?'editar':'criar',id,antes,conteudo);
+      await audit('fsp_perguntas',x?'UPDATE':'INSERT',id,antes,conteudo);
       refreshCache('fsp_perguntas');
     };
     $('editor').showModal();
@@ -586,9 +586,9 @@ async function renderCenarios(p,list){
     table(body,['Título','Fundamento','Ambiente','Ativo','Ações'],rows.map(x=>{
       let d=cenarioData(x);let c=node('div');
       btn(c,'Editar',()=>openCenario(x));
-      btn(c,d.ativo?'Desativar':'Ativar',async()=>{let antes={ativo:x.ativo};await saveRow('fsp_cenarios',x.id,{ativo:!d.ativo,conteudo:Object.assign({},parseConteudo(x),{ativo:!d.ativo})},{ativo:!d.ativo});await audit('fsp_cenarios',d.ativo?'desativar':'ativar',x.id,antes,{ativo:!d.ativo});refreshCache('fsp_cenarios');await render()});
-      btn(c,'Duplicar',async()=>{let nc=Object.assign({},parseConteudo(x),{titulo:(d.titulo||'')+' (cópia)'});let payload={ambiente:d.ambiente,ativo:false,nome:String(d.titulo||'').slice(0,120),conteudo:nc};let id=await saveRow('fsp_cenarios',null,payload,{ambiente:d.ambiente,conteudo:nc,ativo:false});await audit('fsp_cenarios','duplicar',id,null,payload);refreshCache('fsp_cenarios');await render()});
-      btn(c,'Excluir',async()=>{if(confirm('Excluir definitivamente este cenário? Prefira desativar para preservar o histórico.')){await audit('fsp_cenarios','excluir',x.id,parseConteudo(x),null);await deleteRow('fsp_cenarios',x.id);refreshCache('fsp_cenarios');await render()}},'danger');
+      btn(c,d.ativo?'Desativar':'Ativar',async()=>{let antes={ativo:x.ativo};await saveRow('fsp_cenarios',x.id,{ativo:!d.ativo,conteudo:Object.assign({},parseConteudo(x),{ativo:!d.ativo})},{ativo:!d.ativo});await audit('fsp_cenarios',d.ativo?'DESATIVAR':'ATIVAR',x.id,antes,{ativo:!d.ativo});refreshCache('fsp_cenarios');await render()});
+      btn(c,'Duplicar',async()=>{let nc=Object.assign({},parseConteudo(x),{titulo:(d.titulo||'')+' (cópia)'});let payload={ambiente:d.ambiente,ativo:false,nome:String(d.titulo||'').slice(0,120),conteudo:nc};let id=await saveRow('fsp_cenarios',null,payload,{ambiente:d.ambiente,conteudo:nc,ativo:false});await audit('fsp_cenarios','INSERT',id,null,payload);refreshCache('fsp_cenarios');await render()});
+      btn(c,'Excluir',async()=>{if(confirm('Excluir definitivamente este cenário? Prefira desativar para preservar o histórico.')){await audit('fsp_cenarios','DELETE',x.id,parseConteudo(x),null);await deleteRow('fsp_cenarios',x.id);refreshCache('fsp_cenarios');await render()}},'danger');
       btn(c,'Pré-visualizar',()=>{$('editTitle').textContent='Pré-visualização do cenário';$('fields').replaceChildren();$('previewBox').innerHTML=cenarioPreviewHTML(d);$('saveBtn').hidden=true;$('editor').showModal()});
       return [d.titulo||'—',d.fundamento,d.ambiente,d.ativo?'Sim':'Não',c];
     }));
@@ -642,7 +642,7 @@ async function renderCenarios(p,list){
       let minimal={ambiente:dd.ambiente,conteudo,ativo:dd.ativo};
       let antes=x?parseConteudo(x):null;
       let id=await saveRow('fsp_cenarios',x?x.id:null,payload,minimal);
-      await audit('fsp_cenarios',x?'editar':'criar',id,antes,conteudo);
+      await audit('fsp_cenarios',x?'UPDATE':'INSERT',id,antes,conteudo);
       refreshCache('fsp_cenarios');
     };
     $('editor').showModal();
@@ -662,10 +662,10 @@ async function renderAreas(p,list){
       let vinculadas=avaliacoes.filter(a=>areaOf(a)===nome).length;
       let c=node('div');
       btn(c,'Editar',()=>openArea(x));
-      btn(c,x.ativo===false?'Ativar':'Desativar',async()=>{let antes={ativo:x.ativo};await saveRow('fsp_areas',x.id,{ativo:x.ativo===false},{ativo:x.ativo===false});await audit('fsp_areas',x.ativo===false?'ativar':'desativar',x.id,antes,{ativo:x.ativo===false});refreshCache('fsp_areas');await render()});
+      btn(c,x.ativo===false?'Ativar':'Desativar',async()=>{let antes={ativo:x.ativo};await saveRow('fsp_areas',x.id,{ativo:x.ativo===false},{ativo:x.ativo===false});await audit('fsp_areas',x.ativo===false?'ATIVAR':'DESATIVAR',x.id,antes,{ativo:x.ativo===false});refreshCache('fsp_areas');await render()});
       btn(c,'Excluir',async()=>{
         if(vinculadas>0){msg('Esta área possui '+vinculadas+' avaliação(ões) vinculada(s) e não pode ser excluída. Use Desativar para preservar o histórico.');return}
-        if(confirm('Excluir definitivamente esta área?')){await audit('fsp_areas','excluir',x.id,x,null);await deleteRow('fsp_areas',x.id);refreshCache('fsp_areas');await render()}
+        if(confirm('Excluir definitivamente esta área?')){await audit('fsp_areas','DELETE',x.id,x,null);await deleteRow('fsp_areas',x.id);refreshCache('fsp_areas');await render()}
       },'danger');
       return [nome,x.ambiente||'—',x.ativo===false?'Não':'Sim',vinculadas,c];
     }));
@@ -688,7 +688,7 @@ async function renderAreas(p,list){
       let payload={nome,ambiente:selA.value,ativo:chk.checked};
       let antes=x?{nome:field(x,'nome'),ambiente:x.ambiente,ativo:x.ativo}:null;
       let id=await saveRow('fsp_areas',x?x.id:null,payload,payload);
-      await audit('fsp_areas',x?'editar':'criar',id,antes,payload);
+      await audit('fsp_areas',x?'UPDATE':'INSERT',id,antes,payload);
       refreshCache('fsp_areas');
     };
     $('editor').showModal();
@@ -732,7 +732,7 @@ async function renderPlanos(p,list){
     table(body,['Ambiente','Área','Fundamento','Problema','Ação','Responsável','Prazo','Prioridade','Status','Ações'],list.map(x=>{
       let d=planoData(x);let c=node('div');
       btn(c,'Editar',()=>openPlano(x));
-      btn(c,'Excluir',async()=>{if(confirm('Excluir definitivamente este plano de ação?')){await audit('fsp_planos_acao','excluir',x.id,planoData(x),null);await deleteRow('fsp_planos_acao',x.id);refreshCache('fsp_planos_acao');await render()}},'danger');
+      btn(c,'Excluir',async()=>{if(confirm('Excluir definitivamente este plano de ação?')){await audit('fsp_planos_acao','DELETE',x.id,planoData(x),null);await deleteRow('fsp_planos_acao',x.id);refreshCache('fsp_planos_acao');await render()}},'danger');
       let atraso=isAberta(x)&&d.prazo&&d.prazo<hoje?' (atrasado)':'';
       return [d.ambiente,d.area||'—',d.fundamento,d.problema||'—',d.acao||'—',d.responsavel||'—',d.prazo||'—',d.prioridade,d.status+atraso,c];
     }));
@@ -777,7 +777,7 @@ async function renderPlanos(p,list){
       let minimal={ambiente:dd.ambiente,conteudo:dd};
       let antes=x?planoData(x):null;
       let id=await saveRow('fsp_planos_acao',x?x.id:null,payload,minimal);
-      await audit('fsp_planos_acao',x?'editar':'criar',id,antes,dd);
+      await audit('fsp_planos_acao',x?'UPDATE':'INSERT',id,antes,dd);
       refreshCache('fsp_planos_acao');
     };
     $('editor').showModal();
@@ -792,9 +792,9 @@ async function renderUsuarios(p,list){
     if(!list.length)node('p','Nenhum administrador registrado em fsp_administradores.',body);
     table(body,['Usuário (usuario_id)','Ambiente','Ativo','Ações'],list.map(x=>{
       let c=node('div');
-      btn(c,x.ativo===false?'Ativar':'Desativar',async()=>{let antes={ativo:x.ativo};await saveRow('fsp_administradores',x.id,{ativo:x.ativo===false},{ativo:x.ativo===false});await audit('fsp_administradores',x.ativo===false?'ativar':'desativar',x.id,antes,{ativo:x.ativo===false});refreshCache('fsp_administradores');await render()});
+      btn(c,x.ativo===false?'Ativar':'Desativar',async()=>{let antes={ativo:x.ativo};await saveRow('fsp_administradores',x.id,{ativo:x.ativo===false},{ativo:x.ativo===false});await audit('fsp_administradores',x.ativo===false?'ATIVAR':'DESATIVAR',x.id,antes,{ativo:x.ativo===false});refreshCache('fsp_administradores');await render()});
       btn(c,'Alterar ambiente',()=>openUsuario(x));
-      btn(c,'Excluir',async()=>{if(confirm('Excluir este registro de papel? O usuário do Auth não é excluído por aqui.')){await audit('fsp_administradores','excluir',x.id,x,null);await deleteRow('fsp_administradores',x.id);refreshCache('fsp_administradores');await render()}},'danger');
+      btn(c,'Excluir',async()=>{if(confirm('Excluir este registro de papel? O usuário do Auth não é excluído por aqui.')){await audit('fsp_administradores','DELETE',x.id,x,null);await deleteRow('fsp_administradores',x.id);refreshCache('fsp_administradores');await render()}},'danger');
       return [field(x,'usuario_id')||'—',x.ambiente||'—',x.ativo===false?'Não':'Sim',c];
     }));
   }
@@ -816,7 +816,7 @@ async function renderUsuarios(p,list){
       if(!payload.usuario_id)throw Error('Informe o UUID do usuário.');
       let antes=x?{usuario_id:field(x,'usuario_id'),ambiente:x.ambiente,ativo:x.ativo}:null;
       let id=await saveRow('fsp_administradores',x?x.id:null,payload,payload);
-      await audit('fsp_administradores',x?'editar':'criar',id,antes,payload);
+      await audit('fsp_administradores',x?'UPDATE':'INSERT',id,antes,payload);
       refreshCache('fsp_administradores');
     };
     $('editor').showModal();
@@ -831,7 +831,7 @@ async function renderAuditoria(p,list){
     dataOf(x)?String(dataOf(x)).slice(0,19).replace('T',' '):'—',
     field(x,'usuario')||field(x,'usuario_id')||'—',
     x.ambiente||'—',field(x,'tabela')||'—',field(x,'operacao')||'—',field(x,'registro_id')||'—',
-    [field(x,'conteudo_anterior'),field(x,'conteudo_posterior')].filter(Boolean).join(' → ').slice(0,200)||'—'
+    [field(x,'antes'),field(x,'depois')].map(v=>typeof v==='object'&&v!==null?JSON.stringify(v):v).filter(Boolean).join(' → ').slice(0,200)||'—'
   ]));
 }
 /* ---------- Relatórios ---------- */
