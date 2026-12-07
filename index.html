@@ -96,7 +96,7 @@ main,section,.scroll{min-width:0;max-width:100%}
 
 <dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><div id="fields"></div><div id="previewBox"></div><p><button type="submit" id="saveBtn">Salvar</button><button type="button" id="cancelBtn" class="secondary">Cancelar</button></p></form></dialog>
 
-<p><small>Versão de homologação v3.17 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
+<p><small>Versão de homologação v3.18 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
 </main>
 
 <script type="module">
@@ -105,9 +105,10 @@ const db=createClient('https://api.conexaooperador.com.br','sb_publishable_s6Dg6
 const SUPA_URL='https://api.conexaooperador.com.br';
 const SUPA_KEY='sb_publishable_s6Dg6XGlxPaz_bA_KlFUsg_hltdKeX1';
 let authToken=null;
+let refreshTokenVal=null;
 async function authPost(path,body,token){const r=await fetch(SUPA_URL+path,{method:'POST',headers:{apikey:SUPA_KEY,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.msg||j.message||('HTTP '+r.status));return j}
 async function authGet(path,token){const r=await fetch(SUPA_URL+path,{headers:{apikey:SUPA_KEY,Authorization:'Bearer '+token}});const j=await r.json().catch(()=>[]);if(!r.ok)throw Error('HTTP '+r.status);return j}
-async function authLogout(){const t=authToken;authToken=null;if(t){try{await authPost('/auth/v1/logout',{},t)}catch(e){}}try{await db.auth.signOut()}catch(e){}}
+async function authLogout(){const t=authToken;authToken=null;refreshTokenVal=null;if(t){try{await authPost('/auth/v1/logout',{},t)}catch(e){}}try{await db.auth.signOut()}catch(e){}}
 const $=x=>document.getElementById(x);
 const FUNDAMENTOS=['Procedimentos Operacionais','Limites Operacionais','Barreiras de Segurança','Fontes de Ignição','Alinhamento de Sistemas'];
 const DIFICULDADES=['Fácil','Média','Difícil'];
@@ -133,34 +134,36 @@ function dataOf(x){return field(x,'criado_em','created_at','data','data_hora','d
 function scoreOf(x){let n=Number(field(x,'nota'));if(isNaN(n))return null;return n<=10?n*10:n}
 function matriculaOf(x){return field(x,'matricula')||''}
 function nomeOf(x){return field(x,'nome')||'Não informado'}
-function get(q){return q.then(r=>{if(r.error)throw Error(r.error.message);return r.data})}
-function scopeEnv(q){let env=$('env').value;return (env&&env!=='GERAL')?q.eq('ambiente',env):q}
+async function doFetch(method,path,body){let headers={apikey:SUPA_KEY,Authorization:'Bearer '+authToken};if(body!==undefined){headers['Content-Type']='application/json';headers['Prefer']='return=representation'}let r=await fetch(SUPA_URL+'/rest/v1/'+path,{method:method,headers:headers,body:body===undefined?undefined:JSON.stringify(body)});if(r.status===401&&refreshTokenVal){try{const s=await authPost('/auth/v1/token?grant_type=refresh_token',{refresh_token:refreshTokenVal});authToken=s.access_token;refreshTokenVal=s.refresh_token;headers.Authorization='Bearer '+authToken;r=await fetch(SUPA_URL+'/rest/v1/'+path,{method:method,headers:headers,body:body===undefined?undefined:JSON.stringify(body)})}catch(e){}}const j=await r.json().catch(()=>null);if(!r.ok)throw Error((j&&(j.message||j.msg))||('HTTP '+r.status));return j}
+async function restGet(path){return await doFetch('GET',path)}
+async function rest(method,path,body){return await doFetch(method,path,body)}
+function scopeEnvParam(){let env=$('env').value;return (env&&env!=='GERAL')?env:null}
 function visibleEnv(envVal){let cur=$('env').value;return !cur||cur==='GERAL'||cur===envVal}
-async function all(t,orderCol){let a=[];for(let i=0;;i+=500){let q=db.from(t).select('*');if(orderCol)q=q.order(orderCol);let b=await get(scopeEnv(q).range(i,i+499));a.push(...b);if(b.length<500)return a}}
-async function allNoScope(t,orderCol){let a=[];for(let i=0;;i+=500){let q=db.from(t).select('*');if(orderCol)q=q.order(orderCol);let b=await get(q.range(i,i+499));a.push(...b);if(b.length<500)return a}}
+async function all(t,orderCol){let a=[];for(let i=0;;i+=500){let p=new URLSearchParams({select:'*',limit:'500',offset:String(i)});if(orderCol)p.set('order',orderCol);const env=scopeEnvParam();if(env)p.set('ambiente','eq.'+env);let b=await restGet(t+'?'+p.toString());a.push(...b);if(b.length<500)return a}}
+async function allNoScope(t,orderCol){let a=[];for(let i=0;;i+=500){let p=new URLSearchParams({select:'*',limit:'500',offset:String(i)});if(orderCol)p.set('order',orderCol);let b=await restGet(t+'?'+p.toString());a.push(...b);if(b.length<500)return a}}
 async function audit(tabela,operacao,registroId,antes,depois){
   try{
     let payload={tabela,operacao,registro_id:registroId,ambiente:visibleEnv('CAMPO')&&visibleEnv('ESTACOES')?($('env').value||'GERAL'):($('env').value||'GERAL'),usuario:currentUser?currentUser.email:'',usuario_id:currentUser?currentUser.id:null,conteudo_anterior:antes?JSON.stringify(antes).slice(0,2000):null,conteudo_posterior:depois?JSON.stringify(depois).slice(0,2000):null};
-    await get(db.from('fsp_auditoria').insert(payload).select('id').single());
+    await rest('POST','fsp_auditoria',payload);
   }catch(e1){
-    try{await get(db.from('fsp_auditoria').insert({tabela,operacao,registro_id:registroId}).select('id').single())}
+    try{await rest('POST','fsp_auditoria',{tabela,operacao,registro_id:registroId})}
     catch(e2){auditWarnings.push('não foi possível gravar a auditoria de '+operacao+' em '+tabela+': '+e2.message);showAuditWarn()}
   }
 }
 async function saveRow(t,id,payload,minimal){
   try{
-    if(id){let r=await get(db.from(t).update(payload).eq('id',id).select('id').single());return r.id}
-    let r=await get(db.from(t).insert(payload).select('id').single());return r.id;
+    if(id){let r=await rest('PATCH',t+'?id=eq.'+encodeURIComponent(id),payload);return (Array.isArray(r)?r[0]:r).id}
+    let r=await rest('POST',t,payload);return (Array.isArray(r)?r[0]:r).id;
   }catch(e){
     if(!minimal)throw e;
     try{
-      if(id){let r=await get(db.from(t).update(minimal).eq('id',id).select('id').single());return r.id}
-      let r=await get(db.from(t).insert(minimal).select('id').single());return r.id;
+      if(id){let r=await rest('PATCH',t+'?id=eq.'+encodeURIComponent(id),minimal);return (Array.isArray(r)?r[0]:r).id}
+      let r=await rest('POST',t,minimal);return (Array.isArray(r)?r[0]:r).id;
     }catch(e2){throw Error(e.message+' | Tentativa mínima também falhou: '+e2.message)}
   }
 }
 async function deleteRow(t,id){
-  await get(db.from(t).delete().eq('id',id).select('id').single());
+  await rest('DELETE',t+'?id=eq.'+encodeURIComponent(id));
 }
 function avgFmt(list){let s=list.map(scoreOf).filter(v=>v!==null);return s.length?(s.reduce((a,b)=>a+b,0)/s.length).toFixed(1)+'%':'—'}
 function barCell(n,max){let d=document.createElement('div');d.className='bartrack';let b=document.createElement('div');b.className='bar';b.style.width=(max>0?Math.max(2,Math.round(n/max*100)):0)+'%';d.append(b);return d}
@@ -880,6 +883,7 @@ $('loginForm').onsubmit=async e=>{
     const sess=await authPost('/auth/v1/token?grant_type=password',{email:$('email').value.trim(),password:$('password').value});
     let user=sess.user;
     authToken=sess.access_token;
+    refreshTokenVal=sess.refresh_token;
     step='ativar sessão';
     await db.auth.setSession({access_token:sess.access_token,refresh_token:sess.refresh_token});
     step='buscar papel';
