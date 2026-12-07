@@ -99,7 +99,7 @@ main,section,.scroll{min-width:0;max-width:100%}
 
 <dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><div id="fields"></div><div id="previewBox"></div><p><button type="submit" id="saveBtn">Salvar</button><button type="button" id="cancelBtn" class="secondary">Cancelar</button></p></form></dialog>
 
-<p><small>Versão de homologação v3.19 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
+<p><small>Versão de homologação v3.20 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
 </main>
 
 <script type="module">
@@ -168,6 +168,30 @@ async function saveRow(t,id,payload,minimal){
 async function deleteRow(t,id){
   await rest('DELETE',t+'?id=eq.'+encodeURIComponent(id));
 }
+/* DEL-AVAL-START */
+function canDeleteAvaliacao(x){return roles.includes('GERAL')||roles.includes(x.ambiente)}
+function delDetalhe(x){let s=scoreOf(x);return 'Operador: '+nomeOf(x)+' (matrícula '+(matriculaOf(x)||'—')+')\nData: '+(dataOf(x)?String(dataOf(x)).slice(0,10):'—')+'\nAmbiente: '+(x.ambiente||'—')+'\nNota: '+(s!==null?s.toFixed(1)+'%':'—')}
+async function apagarAvaliacao(x){await audit('avaliacoes','DELETE',x.id,x,null);await deleteRow('avaliacoes',x.id)}
+async function excluirAvaliacao(x){
+  if(!confirm('Excluir definitivamente esta avaliação?\n'+delDetalhe(x)+'\n\nEsta ação não pode ser desfeita e será registrada na auditoria.'))return false;
+  await apagarAvaliacao(x);
+  refreshCache('avaliacoes');
+  await render();
+  msg('Avaliação de '+nomeOf(x)+' excluída.');
+  return true;
+}
+async function excluirAvaliacoesGrupo(nome,rows){
+  let alvo=rows.filter(canDeleteAvaliacao);
+  if(!alvo.length)return false;
+  if(!confirm('Excluir as '+alvo.length+' avaliação(ões) de '+nome+'?\n\nEsta ação não pode ser desfeita e será registrada na auditoria.'))return false;
+  for(let x of alvo){await apagarAvaliacao(x)}
+  refreshCache('avaliacoes');
+  await render();
+  msg(alvo.length+' avaliação(ões) de '+nome+' excluída(s).');
+  return true;
+}
+/* DEL-AVAL-END */
+
 function avgFmt(list){let s=list.map(scoreOf).filter(v=>v!==null);return s.length?(s.reduce((a,b)=>a+b,0)/s.length).toFixed(1)+'%':'—'}
 function barCell(n,max){let d=document.createElement('div');d.className='bartrack';let b=document.createElement('div');b.className='bar';b.style.width=(max>0?Math.max(2,Math.round(n/max*100)):0)+'%';d.append(b);return d}
 function groupBy(list,keyFn){let m=new Map;for(let x of list){let k=keyFn(x);if(!m.has(k))m.set(k,[]);m.get(k).push(x)}return [...m.entries()]}
@@ -389,9 +413,13 @@ async function renderParticipantes(p,list){
     let groups=groupBy(f,x=>matriculaOf(x)||nomeOf(x)).sort((a,b)=>b[1].length-a[1].length);
     if(!groups.length){node('p','Nenhum participante encontrado nos registros de avaliações.',results);return}
     node('p',groups.length+' participante(s) identificado(s) a partir das avaliações registradas. Nenhum participante é inventado aqui.',results);
-    table(results,['Nome','Matrícula','Empresa','Área / estação','Turno','Avaliações','Média','Última avaliação'],groups.map(([,v])=>{
+    table(results,['Nome','Matrícula','Empresa','Área / estação','Turno','Avaliações','Média','Última avaliação','Ações'],groups.map(([,v])=>{
       let last=[...v].sort((a,b)=>String(dataOf(b)).localeCompare(String(dataOf(a))))[0];
-      return [nomeOf(last),matriculaOf(last)||'—',field(last,'empresa')||'—',areaOf(last),field(last,'turno')||'—',v.length,avgFmt(v),dataOf(last)?String(dataOf(last)).slice(0,10):'—'];
+      let c=node('div');
+      let alvo=v.filter(canDeleteAvaliacao);
+      if(alvo.length)btn(c,'Excluir avaliações',()=>excluirAvaliacoesGrupo(nomeOf(last),alvo),'danger');
+      else node('span','—',c);
+      return [nomeOf(last),matriculaOf(last)||'—',field(last,'empresa')||'—',areaOf(last),field(last,'turno')||'—',v.length,avgFmt(v),dataOf(last)?String(dataOf(last)).slice(0,10):'—',c];
     }));
   }
   inp.oninput=()=>{q=inp.value.trim();draw()};
@@ -834,6 +862,19 @@ async function renderRelatorios(p,list){
   let errs=[...errMap.entries()].sort((a,b)=>(b[1].erros/b[1].total)-(a[1].erros/a[1].total)).slice(0,10);
   if(!errs.length)node('p','Sem detalhe por questão nos registros.',p);
   else table(p,['Questão','Erros','Total','% erro'],errs.map(([k,v])=>[k,v.erros,v.total,(v.erros/v.total*100).toFixed(1)+'%']));
+  node('h3','Avaliações registradas (filtradas)',p);
+  let ordenadas=[...f].sort((a,b)=>String(dataOf(b)).localeCompare(String(dataOf(a))));
+  if(!ordenadas.length){node('p','Nenhuma avaliação neste filtro.',p)}
+  else{
+    node('p','Use Excluir para apagar uma avaliação de teste ou registrada por engano. A exclusão pede confirmação, mostra os dados da avaliação e é registrada na auditoria.',p);
+    table(p,['Data','Operador','Matrícula','Empresa','Área / estação','Turno','Ambiente','Nota','Ações'],ordenadas.map(x=>{
+      let c=node('div');
+      if(canDeleteAvaliacao(x))btn(c,'Excluir',()=>excluirAvaliacao(x),'danger');
+      else node('span','—',c);
+      let s=scoreOf(x);
+      return [dataOf(x)?String(dataOf(x)).slice(0,10):'—',nomeOf(x),matriculaOf(x)||'—',field(x,'empresa')||'—',areaOf(x),field(x,'turno')||'—',x.ambiente||'—',s===null?'—':s.toFixed(1)+'%',c];
+    }));
+  }
   let row=node('div',null,p);row.className='noprint';
   btn(row,'Exportar CSV (avaliações filtradas)',()=>{
     let head=['data','nome','matricula','empresa','area_estacao','turno','ambiente','nota','status'];
