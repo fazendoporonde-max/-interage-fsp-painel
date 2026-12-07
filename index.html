@@ -99,7 +99,7 @@ main,section,.scroll{min-width:0;max-width:100%}
 
 <dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><div id="fields"></div><div id="previewBox"></div><p><button type="submit" id="saveBtn">Salvar</button><button type="button" id="cancelBtn" class="secondary">Cancelar</button></p></form></dialog>
 
-<p><small>Versão de homologação v3.23 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
+<p><small>Versão de homologação v3.25 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
 </main>
 
 <script type="module">
@@ -157,8 +157,9 @@ async function audit(tabela,operacao,registroId,antes,depois){
   let rpc={p_tabela:tabela,p_operacao:operacao,p_registro_id:registroId,p_ambiente:amb,p_usuario:currentUser?currentUser.email:'',p_usuario_id:currentUser?currentUser.id:null,p_antes:auditJson(antes),p_depois:auditJson(depois)};
   try{
     await rest('POST','rpc/registrar_auditoria',rpc);
+    refreshCache('fsp_auditoria');
   }catch(e1){
-    try{await rest('POST','fsp_auditoria',{tabela,operacao,registro_id:registroId})}
+    try{await rest('POST','fsp_auditoria',{tabela,operacao,registro_id:registroId});refreshCache('fsp_auditoria')}
     catch(e2){auditWarnings.push('não foi possível gravar a auditoria de '+operacao+' em '+tabela+': RPC: '+e1.message+' | direto: '+e2.message);showAuditWarn()}
   }
 }
