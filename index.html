@@ -96,12 +96,17 @@ main,section,.scroll{min-width:0;max-width:100%}
 
 <dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><div id="fields"></div><div id="previewBox"></div><p><button type="submit" id="saveBtn">Salvar</button><button type="button" id="cancelBtn" class="secondary">Cancelar</button></p></form></dialog>
 
-<p><small>Versão de homologação v3.15 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
+<p><small>Versão de homologação v3.16 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
 </main>
 
 <script type="module">
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.95.3';
 const db=createClient('https://api.conexaooperador.com.br','sb_publishable_s6Dg6XGlxPaz_bA_KlFUsg_hltdKeX1',{auth:{persistSession:false}});
+const SUPA_URL='https://api.conexaooperador.com.br';
+const SUPA_KEY='sb_publishable_s6Dg6XGlxPaz_bA_KlFUsg_hltdKeX1';
+let authToken=null;
+async function authPost(path,body,token){const r=await fetch(SUPA_URL+path,{method:'POST',headers:{apikey:SUPA_KEY,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.msg||j.message||('HTTP '+r.status));return j}
+async function authLogout(){const t=authToken;authToken=null;if(t){try{await authPost('/auth/v1/logout',{},t)}catch(e){}}try{await db.auth.signOut()}catch(e){}}
 const $=x=>document.getElementById(x);
 const FUNDAMENTOS=['Procedimentos Operacionais','Limites Operacionais','Barreiras de Segurança','Fontes de Ignição','Alinhamento de Sistemas'];
 const DIFICULDADES=['Fácil','Média','Difícil'];
@@ -870,9 +875,10 @@ $('loginForm').onsubmit=async e=>{
   e.preventDefault();
   try{
     msg('');
-    let {data,error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});
-    if(error)throw error;
-    let user=data.user;
+    const sess=await authPost('/auth/v1/token?grant_type=password',{email:$('email').value.trim(),password:$('password').value});
+    let user=sess.user;
+    authToken=sess.access_token;
+    await db.auth.setSession({access_token:sess.access_token,refresh_token:sess.refresh_token});
     let r=await get(db.from('fsp_administradores').select('ambiente,ativo').eq('usuario_id',user.id).eq('ativo',true));
     roles=r.map(x=>x.ambiente);
     if(!roles.length)throw Error('Acesso administrativo não autorizado.');
@@ -884,19 +890,18 @@ $('loginForm').onsubmit=async e=>{
     $('password').value='';
     $('login').hidden=true;$('app').hidden=false;
     tab='Dashboard Geral';buildNav();await render();
-  }catch(err){await db.auth.signOut();roles=[];currentUser=null;msg(err.message)}
+  }catch(err){await authLogout();roles=[];currentUser=null;msg(err.message)}
 };
 $('forgotBtn').onclick=async()=>{
   let email=$('email').value.trim();
   if(!email){msg('Informe o e-mail no campo acima para receber o link de redefinição de senha.');return}
   try{
-    let {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.href});
-    if(error)throw error;
+    await authPost('/auth/v1/recover',{email:email,redirect_to:location.href});
     msg('Link de redefinição de senha enviado para '+email+'. Verifique a caixa de entrada.');
   }catch(err){msg('Não foi possível enviar o link: '+err.message)}
 };
 $('logout').onclick=async()=>{
-  ++serial;await db.auth.signOut();roles=[];currentUser=null;cache={avaliacoes:null,perguntas:null,cenarios:null,areas:null,planos:null,admins:null,auditoria:null};
+  ++serial;await authLogout();roles=[];currentUser=null;cache={avaliacoes:null,perguntas:null,cenarios:null,areas:null,planos:null,admins:null,auditoria:null};
   $('content').replaceChildren();$('identity').textContent='';$('app').hidden=true;$('login').hidden=false;msg('');auditWarnings=[];showAuditWarn();
 };
 $('env').onchange=()=>{cache.avaliacoes=null;cache.perguntas=null;cache.cenarios=null;cache.planos=null;render()};
