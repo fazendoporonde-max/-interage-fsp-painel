@@ -96,12 +96,12 @@ main,section,.scroll{min-width:0;max-width:100%}
 
 <dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><div id="fields"></div><div id="previewBox"></div><p><button type="submit" id="saveBtn">Salvar</button><button type="button" id="cancelBtn" class="secondary">Cancelar</button></p></form></dialog>
 
-<p><small>Versão de homologação v3.12 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
+<p><small>Versão de homologação v3.15 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
 </main>
 
 <script type="module">
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.95.3';
-const db=createClient('https://xbkdivplkmfogvabgtko.supabase.co','sb_publishable_s6Dg6XGlxPaz_bA_KlFUsg_hltdKeX1',{auth:{persistSession:false}});
+const db=createClient('https://api.conexaooperador.com.br','sb_publishable_s6Dg6XGlxPaz_bA_KlFUsg_hltdKeX1',{auth:{persistSession:false}});
 const $=x=>document.getElementById(x);
 const FUNDAMENTOS=['Procedimentos Operacionais','Limites Operacionais','Barreiras de Segurança','Fontes de Ignição','Alinhamento de Sistemas'];
 const DIFICULDADES=['Fácil','Média','Difícil'];
