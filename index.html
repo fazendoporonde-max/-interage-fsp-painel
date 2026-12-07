@@ -99,7 +99,7 @@ main,section,.scroll{min-width:0;max-width:100%}
 
 <dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><div id="fields"></div><div id="previewBox"></div><p><button type="submit" id="saveBtn">Salvar</button><button type="button" id="cancelBtn" class="secondary">Cancelar</button></p></form></dialog>
 
-<p><small>Versão de homologação v3.21 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
+<p><small>Versão de homologação v3.22 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
 </main>
 
 <script type="module">
@@ -144,10 +144,19 @@ function scopeEnvParam(){let env=$('env').value;return (env&&env!=='GERAL')?env:
 function visibleEnv(envVal){let cur=$('env').value;return !cur||cur==='GERAL'||cur===envVal}
 async function all(t,orderCol){let a=[];for(let i=0;;i+=500){let p=new URLSearchParams({select:'*',limit:'500',offset:String(i)});if(orderCol)p.set('order',orderCol);const env=scopeEnvParam();if(env)p.set('ambiente','eq.'+env);let b=await restGet(t+'?'+p.toString());a.push(...b);if(b.length<500)return a}}
 async function allNoScope(t,orderCol){let a=[];for(let i=0;;i+=500){let p=new URLSearchParams({select:'*',limit:'500',offset:String(i)});if(orderCol)p.set('order',orderCol);let b=await restGet(t+'?'+p.toString());a.push(...b);if(b.length<500)return a}}
-async function audit(tabela,operacao,registroId,antes,depois){
+function auditJson(v){
+  if(v===null||v===undefined)return null;
   try{
-    let payload={tabela,operacao,registro_id:registroId,ambiente:visibleEnv('CAMPO')&&visibleEnv('ESTACOES')?($('env').value||'GERAL'):($('env').value||'GERAL'),usuario:currentUser?currentUser.email:'',usuario_id:currentUser?currentUser.id:null,antes:antes?JSON.stringify(antes).slice(0,2000):null,depois:depois?JSON.stringify(depois).slice(0,2000):null};
-    await rest('POST','fsp_auditoria',payload);
+    let j=JSON.stringify(v);
+    if(j.length<=2000)return v;
+    try{return JSON.parse(j.slice(0,2000))}catch(e){return null}
+  }catch(e){return null}
+}
+async function audit(tabela,operacao,registroId,antes,depois){
+  let amb=visibleEnv('CAMPO')&&visibleEnv('ESTACOES')?($('env').value||'GERAL'):($('env').value||'GERAL');
+  let rpc={p_tabela:tabela,p_operacao:operacao,p_registro_id:registroId,p_ambiente:amb,p_usuario:currentUser?currentUser.email:'',p_usuario_id:currentUser?currentUser.id:null,p_antes:auditJson(antes),p_depois:auditJson(depois)};
+  try{
+    await rest('POST','rpc/registrar_auditoria',rpc);
   }catch(e1){
     try{await rest('POST','fsp_auditoria',{tabela,operacao,registro_id:registroId})}
     catch(e2){auditWarnings.push('não foi possível gravar a auditoria de '+operacao+' em '+tabela+': '+e2.message);showAuditWarn()}
