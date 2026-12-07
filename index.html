@@ -52,6 +52,9 @@ small{color:#555}
 .warn{background:#fff3e6;border:1px solid #f58220;border-radius:8px;padding:10px}
 .ok{background:#eef7ee;border:1px solid #2e7d32;border-radius:8px;padding:10px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+canvas.bi-chart{width:100%;height:260px;display:block}
+.seg{display:inline-flex;gap:4px;flex-wrap:wrap}
+.seg button[aria-pressed="true"]{background:#24292e;color:#fff}
 main,section,.scroll{min-width:0;max-width:100%}
 @media(max-width:700px){
   main{padding:10px}header{padding:16px}header h1{font-size:22px}
@@ -96,7 +99,7 @@ main,section,.scroll{min-width:0;max-width:100%}
 
 <dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><div id="fields"></div><div id="previewBox"></div><p><button type="submit" id="saveBtn">Salvar</button><button type="button" id="cancelBtn" class="secondary">Cancelar</button></p></form></dialog>
 
-<p><small>Versão de homologação v3.18 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
+<p><small>Versão de homologação v3.19 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
 </main>
 
 <script type="module">
@@ -209,6 +212,7 @@ const TABS=[
  {name:'Usuários e Permissões',table:'fsp_administradores'},
  {name:'Auditoria',table:'fsp_auditoria'},
  {name:'Relatórios',table:'avaliacoes'},
+ {name:'BI',table:'avaliacoes'},
  {name:'Configurações',table:null},
 ];
 function allowedTabs(){return TABS.filter(t=>!t.env||roles.includes('GERAL')||roles.includes(t.env))}
@@ -244,6 +248,7 @@ async function render(){
     if(tab==='Usuários e Permissões')return renderUsuarios(p,data);
     if(tab==='Auditoria')return renderAuditoria(p,data);
     if(tab==='Relatórios')return renderRelatorios(p,data);
+    if(tab==='BI')return renderBI(p,data,s);
   }catch(e){if(s===serial)msg('Não foi possível carregar: '+e.message)}
 }
 function insufficient(p,list){
@@ -840,6 +845,275 @@ async function renderRelatorios(p,list){
   btn(row,'Imprimir / salvar PDF',()=>window.print(),'secondary');
   node('p','A exportação inclui apenas os campos necessários ao relatório e só está disponível para o perfil autenticado neste Painel (LGPD).',p);
 }
+
+/* ---------- BI ---------- */
+const biFilters={inicio:'',fim:'',ambiente:'',area:'',turno:'',gran:'semana'};
+/* BI-AGG-START */
+function biParseJSON(v){if(v==null)return null;if(typeof v==='object')return v;if(typeof v==='string'){try{return JSON.parse(v)}catch(e){return null}}return null}
+function biField(x,...names){for(let n of names){if(x&&x[n]!==undefined&&x[n]!==null&&x[n]!=='')return x[n]}return ''}
+function biScoreOf(x){let n=Number(biField(x,'nota'));if(isNaN(n))return null;return n<=10?n*10:n}
+function biDataOf(x){return biField(x,'criado_em','created_at','data','data_hora','data_avaliacao')}
+function biAreaOf(x){return biField(x,'area_estacao','area','estacao','instalacao')||'Não informada'}
+function biNomeOf(x){return biField(x,'nome')||'Não informado'}
+function biMatriculaOf(x){return biField(x,'matricula')||''}
+function biResultado(x){return biParseJSON(biField(x,'resultado_fsp','resultado','desempenho_fsp'))||null}
+function biRespostas(x){let r=biParseJSON(biField(x,'respostas'));if(Array.isArray(r))return r;if(r&&typeof r==='object')return Object.values(r);return []}
+function biFundamentoRates(list){
+  let agg={};
+  for(let x of list){let r=biResultado(x);if(!r)continue;
+    for(let f of FUNDAMENTOS){let v=r[f];if(v===undefined)continue;
+      if(!agg[f])agg[f]={acertos:0,total:0};
+      if(typeof v==='number'){agg[f].acertos+=v;agg[f].total+=100}
+      else if(v&&typeof v==='object'){agg[f].acertos+=Number(v.acertos||v.certas||0);agg[f].total+=Number(v.total||v.questoes||0)}
+    }}
+  return FUNDAMENTOS.map(f=>({fundamento:f,taxa:agg[f]&&agg[f].total?agg[f].acertos/agg[f].total*100:null,n:agg[f]?agg[f].total:0}));
+}
+function biFilter(list,f){
+  return list.filter(x=>{
+    if(f.ambiente&&x.ambiente!==f.ambiente)return false;
+    if(f.area&&biAreaOf(x)!==f.area)return false;
+    if(f.turno&&biField(x,'turno')!==f.turno)return false;
+    let d=biDataOf(x)?String(biDataOf(x)).slice(0,10):'';
+    if(f.inicio&&d&&d<f.inicio)return false;
+    if(f.fim&&d&&d>f.fim)return false;
+    return true;
+  });
+}
+function biKpis(list,aprovacao){
+  let scores=list.map(biScoreOf).filter(v=>v!==null);
+  let media=scores.length?(scores.reduce((a,b)=>a+b,0)/scores.length):null;
+  let aprov=list.filter(x=>{let sc=biScoreOf(x);return sc!==null&&sc>=aprovacao}).length;
+  let rates=biFundamentoRates(list).filter(r=>r.taxa!==null);
+  let melhor=null,pior=null;
+  if(rates.length){let srt=[...rates].sort((a,b)=>b.taxa-a.taxa);melhor=srt[0];pior=srt[srt.length-1]}
+  return {total:list.length,participantes:new Set(list.map(x=>biMatriculaOf(x)||biNomeOf(x))).size,media:media,aprovacao:scores.length?(aprov/scores.length*100):null,melhor:melhor,pior:pior};
+}
+function biWeekStart(dstr){
+  let q=String(dstr).split('-');if(q.length<3)return null;
+  let d=new Date(Number(q[0]),Number(q[1])-1,Number(q[2]));
+  if(isNaN(d))return null;
+  let day=(d.getDay()+6)%7;
+  d.setDate(d.getDate()-day);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function biEvolucao(list,gran){
+  let buckets=new Map();
+  for(let x of list){
+    let d=biDataOf(x)?String(biDataOf(x)).slice(0,10):'';
+    if(!d)continue;
+    let chave,rotulo;
+    if(gran==='mes'){chave=d.slice(0,7);rotulo=d.slice(5,7)+'/'+d.slice(2,4)}
+    else{chave=biWeekStart(d);if(!chave)continue;rotulo=chave.slice(8,10)+'/'+chave.slice(5,7)}
+    if(!buckets.has(chave))buckets.set(chave,{chave:chave,rotulo:rotulo,rows:[]});
+    buckets.get(chave).rows.push(x);
+  }
+  return [...buckets.values()].sort((a,b)=>a.chave.localeCompare(b.chave)).map(b=>{
+    let sc=b.rows.map(biScoreOf).filter(v=>v!==null);
+    return {chave:b.chave,rotulo:b.rotulo,n:b.rows.length,media:sc.length?(sc.reduce((a,c)=>a+c,0)/sc.length):null};
+  });
+}
+function biPorGrupo(list,keyFn){
+  let m=new Map();
+  for(let x of list){let k=keyFn(x);if(!m.has(k))m.set(k,[]);m.get(k).push(x)}
+  return [...m.entries()].map(([k,v])=>{
+    let sc=v.map(biScoreOf).filter(s=>s!==null);
+    return {chave:k,n:v.length,media:sc.length?(sc.reduce((a,b)=>a+b,0)/sc.length):null,rows:v};
+  }).sort((a,b)=>b.n-a.n||String(a.chave).localeCompare(String(b.chave),'pt-BR'));
+}
+function biNivel(media,aprovacao,reforcoMin){
+  if(media===null||media===undefined)return '—';
+  if(media>=aprovacao)return 'Bom';
+  if(media>=reforcoMin)return 'Atenção';
+  return 'Crítico';
+}
+function biPerguntaTexto(perguntas){
+  let map=new Map();
+  for(let row of perguntas||[]){
+    let c=biParseJSON(row.conteudo)||{};
+    let texto=c.text||c.texto||c.pergunta||c.enunciado||row.nome||row.titulo||'';
+    if(!texto)continue;
+    for(let k of [row.id,row.origem_id,c.id,c.origem_id]){if(k!==undefined&&k!==null&&k!=='')map.set(String(k),texto)}
+  }
+  return map;
+}
+function biTopErros(list,perguntas,limite){
+  let textos=biPerguntaTexto(perguntas);
+  let errMap=new Map();
+  for(let x of list){for(let r of biRespostas(x)){
+    let qid=biField(r,'question_id','pergunta_id','questao_id','id');
+    let label=biField(r,'enunciado','pergunta','texto','titulo','questao','question');
+    if(!label&&qid&&textos.has(String(qid)))label=textos.get(String(qid));
+    if(!label)label='Questão sem identificação';
+    let certa=(r.correta===true||r.certa===true||r.acerto===true||r.correto===true||r.ok===true);
+    let e=errMap.get(label)||{erros:0,total:0};e.total++;if(!certa)e.erros++;errMap.set(label,e);
+  }}
+  return [...errMap.entries()].map(([texto,v])=>({texto:texto,erros:v.erros,total:v.total,pct:v.total?(v.erros/v.total*100):0}))
+    .sort((a,b)=>b.pct-a.pct||b.erros-a.erros||a.texto.localeCompare(b.texto,'pt-BR')).slice(0,limite||10);
+}
+function biReforco(list,aprovacao,reforcoMin){
+  let m=new Map();
+  for(let x of list){let k=biMatriculaOf(x)||biNomeOf(x);if(!m.has(k))m.set(k,[]);m.get(k).push(x)}
+  let out=[];
+  for(let [k,v] of m){
+    let sc=v.map(biScoreOf).filter(s=>s!==null);
+    if(!sc.length)continue;
+    let media=sc.reduce((a,b)=>a+b,0)/sc.length;
+    if(media>=aprovacao)continue;
+    let rates=biFundamentoRates(v).filter(r=>r.taxa!==null);
+    let pior=null;
+    if(rates.length){rates.sort((a,b)=>a.taxa-b.taxa);pior=rates[0].fundamento}
+    let last=[...v].sort((a,b)=>String(biDataOf(b)).localeCompare(String(biDataOf(a))))[0];
+    out.push({nome:biNomeOf(last),matricula:biMatriculaOf(last),empresa:biField(last,'empresa')||'—',area:biAreaOf(last),turno:biField(last,'turno')||'—',n:v.length,media:media,piorFundamento:pior||'—',nivel:media<reforcoMin?'Crítico':'Reforço'});
+  }
+  return out.sort((a,b)=>a.media-b.media).slice(0,20);
+}
+/* BI-AGG-END */
+function biDrawEvolucao(cv,buckets){
+  if(!cv||!buckets.length)return;
+  let dpr=window.devicePixelRatio||1;
+  let w=cv.clientWidth||600,h=260;
+  cv.width=w*dpr;cv.height=h*dpr;
+  let ctx=cv.getContext('2d');ctx.scale(dpr,dpr);
+  let padL=44,padR=46,padT=20,padB=28;
+  let plotW=w-padL-padR,plotH=h-padT-padB;
+  let maxN=Math.max.apply(null,buckets.map(b=>b.n).concat([1]));
+  let n=buckets.length,slot=plotW/n,barW=Math.min(34,slot*0.55);
+  ctx.clearRect(0,0,w,h);
+  ctx.font='12px system-ui,sans-serif';
+  ctx.strokeStyle='#e3e7ea';ctx.fillStyle='#555';ctx.textAlign='right';
+  for(let i=0;i<=4;i++){
+    let y=padT+plotH-(plotH*i/4);
+    ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(w-padR,y);ctx.stroke();
+    ctx.fillText(String(Math.round(maxN*i/4)),padL-6,y+4);
+  }
+  ctx.textAlign='left';
+  [0,50,100].forEach(function(v){let y=padT+plotH-(plotH*v/100);ctx.fillText(v+'%',w-padR+6,y+4)});
+  let pts=[];
+  buckets.forEach(function(b,i){
+    let cx=padL+slot*i+slot/2;
+    let bh=plotH*b.n/maxN;
+    ctx.fillStyle='#f58220';
+    ctx.fillRect(cx-barW/2,padT+plotH-bh,barW,bh);
+    ctx.fillStyle='#24292e';ctx.textAlign='center';
+    ctx.fillText(String(b.n),cx,padT+plotH-bh-4);
+    let ly=padT+plotH-(plotH*(b.media===null?0:b.media)/100);
+    pts.push([cx,ly,b.media]);
+    ctx.fillStyle='#555';
+    ctx.fillText(b.rotulo,cx,h-8);
+  });
+  ctx.strokeStyle='#24292e';ctx.lineWidth=2;ctx.beginPath();
+  pts.forEach(function(pt,i){if(i===0)ctx.moveTo(pt[0],pt[1]);else ctx.lineTo(pt[0],pt[1])});
+  ctx.stroke();
+  pts.forEach(function(pt){
+    ctx.beginPath();ctx.fillStyle='#24292e';ctx.arc(pt[0],pt[1],3.5,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#24292e';ctx.textAlign='center';
+    ctx.fillText(pt[2]===null?'—':pt[2].toFixed(0)+'%',pt[0],pt[1]-8);
+  });
+}
+async function renderBI(p,list,s){
+  node('p','Inteligência de aprendizagem — gráficos e tabelas calculados apenas com avaliações reais do Supabase. Use os filtros para recortar o período, o ambiente, a área e o turno.',p);
+  let perguntas=[],areas=[];
+  try{perguntas=await loadTabData('fsp_perguntas')}catch(e){perguntas=[]}
+  try{areas=await loadTabData('fsp_areas')}catch(e){areas=[]}
+  if(s!==serial)return;
+  let box=node('div',null,p);box.className='card';
+  node('h3','Filtros do BI',box);
+  let grid=node('div',null,box);grid.className='filters';
+  function inpDate(labelText,key){
+    let l=node('label',null,grid);node('span',labelText,l);
+    let i=node('input',null,l);i.type='date';i.value=biFilters[key]||'';
+    i.onchange=()=>{biFilters[key]=i.value;render()};
+  }
+  function sel(labelText,key,values,allLabel){
+    let l=node('label',null,grid);node('span',labelText,l);
+    let s2=node('select',null,l);
+    let o0=node('option',allLabel,s2);o0.value='';
+    for(let v of values){let o=node('option',v,s2);o.value=v}
+    s2.value=biFilters[key]||'';
+    s2.onchange=()=>{biFilters[key]=s2.value;if(key==='ambiente')biFilters.area='';render()};
+  }
+  inpDate('Data início','inicio');inpDate('Data fim','fim');
+  let envs=AMBIENTES.filter(e=>roles.includes('GERAL')||roles.includes(e));
+  sel('Ambiente','ambiente',envs,'Todos');
+  let regAreas=[...new Set(areas.filter(a=>a.ativo!==false&&(!biFilters.ambiente||a.ambiente===biFilters.ambiente)).map(a=>field(a,'nome')).filter(v=>v))];
+  let ambList=list.filter(x=>!biFilters.ambiente||x.ambiente===biFilters.ambiente);
+  let dataAreas=distinct(ambList,biAreaOf).filter(v=>v&&v!=='Não informada');
+  let areaOpts=[...new Set([...regAreas,...dataAreas])].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  sel('Área / estação','area',areaOpts,'Todas');
+  sel('Turno','turno',distinct(ambList,x=>field(x,'turno')),'Todos');
+  let seg=node('div',null,box);seg.className='seg';
+  let bSem=btn(seg,'Por semana',()=>{biFilters.gran='semana';render()},'secondary');
+  let bMes=btn(seg,'Por mês',()=>{biFilters.gran='mes';render()},'secondary');
+  bSem.setAttribute('aria-pressed',biFilters.gran==='semana'?'true':'false');
+  bMes.setAttribute('aria-pressed',biFilters.gran==='mes'?'true':'false');
+  btn(box,'Limpar filtros',()=>{biFilters.inicio='';biFilters.fim='';biFilters.ambiente='';biFilters.area='';biFilters.turno='';render()},'secondary');
+  let f=biFilter(list,biFilters);
+  let resumo='Mostrando '+f.length+' avaliação(ões)';
+  if(biFilters.inicio||biFilters.fim)resumo+=' · '+(biFilters.inicio||'…')+' a '+(biFilters.fim||'…');
+  if(biFilters.ambiente)resumo+=' · '+biFilters.ambiente;
+  if(biFilters.area)resumo+=' · '+biFilters.area;
+  if(biFilters.turno)resumo+=' · turno '+biFilters.turno;
+  node('p',resumo,p);
+  if(!f.length){
+    let w=node('div',null,p);w.className='warn';
+    node('strong','Sem avaliações ainda.',w);
+    node('p','Sem dados suficientes para o BI neste filtro. Ajuste os filtros ou aguarde as primeiras avaliações reais — nenhum número de exemplo é exibido aqui.',w);
+    return;
+  }
+  let k=biKpis(f,config.aprovacao);
+  let m=node('div',null,p);m.className='metrics';
+  let cards=[
+    ['Total de avaliações',String(k.total),k.participantes+' participante(s) único(s)'],
+    ['Média geral',k.media===null?'—':k.media.toFixed(1)+'%',k.aprovacao===null?'—':'Aprovação: '+k.aprovacao.toFixed(1)+'% (>= '+config.aprovacao+'%)'],
+    ['Melhor fundamento',k.melhor?k.melhor.fundamento:'—',k.melhor?k.melhor.taxa.toFixed(1)+'% de acerto':'—'],
+    ['Pior fundamento',k.pior?k.pior.fundamento:'—',k.pior?k.pior.taxa.toFixed(1)+'% de acerto':'—'],
+  ];
+  for(let [t,v,sub] of cards){let c=node('div',null,m);c.className='metric';node('small',t,c);node('strong',v,c);node('small',sub,c)}
+  node('h3','Evolução no tempo ('+(biFilters.gran==='mes'?'por mês':'por semana')+')',p);
+  let evo=biEvolucao(f,biFilters.gran);
+  if(!evo.length){node('p','Sem datas suficientes para a evolução.',p)}
+  else{
+    let cv=document.createElement('canvas');cv.className='bi-chart';cv.setAttribute('role','img');
+    cv.setAttribute('aria-label','Evolução: '+evo.map(b=>b.rotulo+' '+b.n+' avaliações, média '+(b.media===null?'—':b.media.toFixed(0)+'%')).join('; '));
+    p.append(cv);
+    biDrawEvolucao(cv,evo);
+    table(p,['Período','Avaliações','Média'],evo.map(b=>[b.rotulo,b.n,b.media===null?'—':b.media.toFixed(1)+'%']));
+  }
+  node('h3','Desempenho por fundamento',p);
+  node('p','Meta de referência: 75% de acerto.',p);
+  let rates=biFundamentoRates(f);
+  if(rates.every(r=>r.taxa===null)){node('p','Sem detalhe por fundamento nos registros.',p)}
+  else table(p,['Fundamento','Taxa de acerto','Barra','Meta 75%'],rates.map(r=>[r.fundamento,r.taxa===null?'—':r.taxa.toFixed(1)+'%',r.taxa===null?'—':barCell(r.taxa,100),r.taxa===null?'—':(r.taxa>=75?'Acima da meta':'Abaixo da meta')]));
+  node('h3','Comparativo Campo × Estações',p);
+  let porAmb=biPorGrupo(f,x=>x.ambiente||'Não informado');
+  let maxAmb=Math.max.apply(null,porAmb.map(g=>g.n).concat([1]));
+  table(p,['Ambiente','Avaliações','Média','Participação'],porAmb.map(g=>[g.chave,g.n,g.media===null?'—':g.media.toFixed(1)+'%',barCell(g.n,maxAmb)]));
+  node('h3','Desempenho por área / estação',p);
+  let porArea=biPorGrupo(f,biAreaOf);
+  let maxArea=Math.max.apply(null,porArea.map(g=>g.n).concat([1]));
+  table(p,['Área / estação','Ambiente','Avaliações','Média','Nível','Participação'],porArea.map(g=>{
+    let envs2=[...new Set(g.rows.map(x=>x.ambiente||'—'))].join(', ');
+    return [g.chave,envs2,g.n,g.media===null?'—':g.media.toFixed(1)+'%',biNivel(g.media,config.aprovacao,config.reforcoMin),barCell(g.n,maxArea)];
+  }));
+  node('h3','Desempenho por turno',p);
+  let porTurno=biPorGrupo(f,x=>field(x,'turno')||'Não informado');
+  let maxT=Math.max.apply(null,porTurno.map(g=>g.n).concat([1]));
+  table(p,['Turno','Avaliações','Média','Participação'],porTurno.map(g=>[g.chave,g.n,g.media===null?'—':g.media.toFixed(1)+'%',barCell(g.n,maxT)]));
+  node('h3','Questões com maior índice de erro',p);
+  let errs=biTopErros(f,perguntas,10);
+  if(!errs.length){node('p','Sem detalhe por questão nos registros — os registros de respostas não trazem o acerto por questão, ou o campo respostas está vazio.',p)}
+  else table(p,['Questão','Erros','Total','% erro'],errs.map(e=>[e.texto,e.erros,e.total,e.pct.toFixed(1)+'%']));
+  node('h3','Operadores que precisam de reforço',p);
+  node('p','Operadores com média abaixo da faixa de aprovação (>= '+config.aprovacao+'%). Nível Crítico: média abaixo de '+config.reforcoMin+'%.',p);
+  let ref=biReforco(f,config.aprovacao,config.reforcoMin);
+  if(!ref.length){node('p','Nenhum operador abaixo da faixa de aprovação no filtro atual.',p)}
+  else table(p,['Nome','Matrícula','Empresa','Área','Turno','Avaliações','Média','Fundamento mais fraco','Nível','Ação'],ref.map(r=>{
+    let c=node('div');
+    btn(c,'Criar plano de ação',()=>{tab='Planos de Ação';buildNav();render()});
+    return [r.nome,r.matricula||'—',r.empresa,r.area,r.turno,r.n,r.media.toFixed(1)+'%',r.piorFundamento,r.nivel,c];
+  }));
+}
+
 /* ---------- Configurações ---------- */
 function renderConfig(p){
   node('p','Configurações locais deste Painel (navegador). Não há tabela de configurações no Supabase: estes valores são guardados em localStorage neste navegador até haver tabela própria. Não afetam Campo/Estações.',p);
