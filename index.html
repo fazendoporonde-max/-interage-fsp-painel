@@ -99,7 +99,7 @@ main,section,.scroll{min-width:0;max-width:100%}
 
 <dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><div id="fields"></div><div id="previewBox"></div><p><button type="submit" id="saveBtn">Salvar</button><button type="button" id="cancelBtn" class="secondary">Cancelar</button></p></form></dialog>
 
-<p><small>Versão de homologação v3.25 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
+<p><small>Versão de homologação v3.27 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
 </main>
 
 <script type="module">
@@ -120,6 +120,7 @@ let roles=[],tab='Dashboard Geral',edit=null,serial=0,currentUser=null;
 let cache={avaliacoes:null,perguntas:null,cenarios:null,areas:null,planos:null,admins:null,auditoria:null};
 let auditWarnings=[];
 const dashFilters={inicio:'',fim:'',ambiente:'',area:'',empresa:'',turno:'',fundamento:'',participante:''};
+const auditFilters={operacao:'',tabela:'',usuario:''};
 function loadConfig(){try{return Object.assign({aprovacao:70,reforcoMin:50,minAmostra:5},JSON.parse(localStorage.getItem('interage_fsp_painel_config_v3')||'{}'))}catch(e){return{aprovacao:70,reforcoMin:50,minAmostra:5}}}
 let config=loadConfig();
 const msg=x=>{$('msg').textContent=x||''};
@@ -201,6 +202,30 @@ async function excluirAvaliacoesGrupo(nome,rows){
   return true;
 }
 /* DEL-AVAL-END */
+/* DEL-AUDIT-START */
+function canDeleteAuditoria(x){return roles.includes('GERAL')||roles.includes(x.ambiente)}
+function auditDetalhe(x){return 'Data: '+(dataOf(x)?String(dataOf(x)).slice(0,19).replace('T',' '):'—')+'\nUsuário: '+(field(x,'usuario')||field(x,'usuario_id')||'—')+'\nAmbiente: '+(x.ambiente||'—')+'\nTabela: '+(field(x,'tabela')||'—')+'\nOperação: '+(field(x,'operacao')||'—')+'\nRegistro: '+(field(x,'registro_id')||'—')}
+async function excluirAuditoria(x){
+  if(!canDeleteAuditoria(x))return false;
+  if(!confirm('Excluir definitivamente este registro de auditoria?\n'+auditDetalhe(x)+'\n\nEsta ação não pode ser desfeita e NÃO será registrada na auditoria (para a lista não encher de novo).'))return false;
+  await deleteRow('fsp_auditoria',x.id);
+  refreshCache('fsp_auditoria');
+  await render();
+  msg('Registro de auditoria excluído.');
+  return true;
+}
+async function excluirAuditoriasFiltradas(rows){
+  let alvo=rows.filter(canDeleteAuditoria);
+  if(!alvo.length){msg('Nenhum registro dentro do seu escopo para excluir.');return false}
+  if(!confirm('Excluir os '+alvo.length+' registro(s) de auditoria filtrado(s)?\n\nEsta ação não pode ser desfeita e NÃO será registrada na auditoria (para a lista não encher de novo).'))return false;
+  for(let x of alvo){await deleteRow('fsp_auditoria',x.id)}
+  refreshCache('fsp_auditoria');
+  await render();
+  msg(alvo.length+' registro(s) de auditoria excluído(s).');
+  return true;
+}
+/* DEL-AUDIT-END */
+
 
 function avgFmt(list){let s=list.map(scoreOf).filter(v=>v!==null);return s.length?(s.reduce((a,b)=>a+b,0)/s.length).toFixed(1)+'%':'—'}
 function barCell(n,max){let d=document.createElement('div');d.className='bartrack';let b=document.createElement('div');b.className='bar';b.style.width=(max>0?Math.max(2,Math.round(n/max*100)):0)+'%';d.append(b);return d}
@@ -793,19 +818,42 @@ async function renderPlanos(p,list){
     $('editor').showModal();
   }
 }
+function shortId(v){v=String(v||'');return v.length>12?v.slice(0,8)+'…':v}
+function auditChange(antes,depois){
+  let a=parseJSON(antes),d=parseJSON(depois);
+  if(a&&d&&Object.keys(a).length===1&&Object.keys(d).length===1&&'ativo' in a&&'ativo' in d){
+    return 'Ativo: '+(a.ativo?'Sim':'Não')+' → '+(d.ativo?'Sim':'Não');
+  }
+  return [antes,depois].map(v=>typeof v==='object'&&v!==null?JSON.stringify(v):v).filter(Boolean).join(' → ').slice(0,200)||'—';
+}
 /* ---------- Usuários e Permissões ---------- */
 async function renderUsuarios(p,list){
-  node('p','Papéis lidos de fsp_administradores. A criação de usuário (e-mail/senha) é feita no Supabase Auth — aqui só se registra e gerencia o papel do usuário já existente. Informe o UUID do usuário (coluna usuario_id), conforme o cadastro no Auth.',p);
+  node('p','Quem pode administrar o sistema. O login (e-mail/senha) é criado no Supabase Auth; aqui você só define o papel (GERAL, CAMPO ou ESTACOES) de cada usuário.',p);
+  node('p','Atenção: excluir ou desativar o SEU próprio papel tira o seu acesso ao Painel. Para remover um administrador, peça a outro administrador GERAL.',p);
   let body=node('div',null,p);
   function draw(){
     body.replaceChildren();
     if(!list.length)node('p','Nenhum administrador registrado em fsp_administradores.',body);
-    table(body,['Usuário (usuario_id)','Ambiente','Ativo','Ações'],list.map(x=>{
+    table(body,['Usuário','Ambiente','Ativo','Ações'],list.map(x=>{
+      let isSelf=currentUser&&String(x.usuario_id)===String(currentUser.id);
       let c=node('div');
-      btn(c,x.ativo===false?'Ativar':'Desativar',async()=>{let antes={ativo:x.ativo};await saveRow('fsp_administradores',x.id,{ativo:x.ativo===false},{ativo:x.ativo===false});await audit('fsp_administradores',x.ativo===false?'ATIVAR':'DESATIVAR',x.id,antes,{ativo:x.ativo===false});refreshCache('fsp_administradores');await render()});
-      btn(c,'Alterar ambiente',()=>openUsuario(x));
-      btn(c,'Excluir',async()=>{if(confirm('Excluir este registro de papel? O usuário do Auth não é excluído por aqui.')){await audit('fsp_administradores','DELETE',x.id,x,null);await deleteRow('fsp_administradores',x.id);refreshCache('fsp_administradores');await render()}},'danger');
-      return [field(x,'usuario_id')||'—',x.ambiente||'—',x.ativo===false?'Não':'Sim',c];
+      if(isSelf){
+        btn(c,'Alterar ambiente',()=>openUsuario(x));
+        node('span','Seu papel',c);
+      }else{
+        btn(c,x.ativo===false?'Ativar':'Desativar',async()=>{if(currentUser&&String(x.usuario_id)===String(currentUser.id)&&x.ativo!==false){msg('Você não pode desativar o seu próprio papel.');return}let antes={ativo:x.ativo};await saveRow('fsp_administradores',x.id,{ativo:x.ativo===false},{ativo:x.ativo===false});await audit('fsp_administradores',x.ativo===false?'ATIVAR':'DESATIVAR',x.id,antes,{ativo:x.ativo===false});refreshCache('fsp_administradores');await render()});
+        btn(c,'Alterar ambiente',()=>openUsuario(x));
+        btn(c,'Excluir',async()=>{if(currentUser&&String(x.usuario_id)===String(currentUser.id)){msg('Você não pode excluir o seu próprio papel. Peça a outro administrador GERAL.');return}if(confirm('Excluir este registro de papel? O usuário do Auth não é excluído por aqui.')){await audit('fsp_administradores','DELETE',x.id,x,null);await deleteRow('fsp_administradores',x.id);refreshCache('fsp_administradores');await render()}},'danger');
+      }
+      let cell=document.createElement('div');
+      if(isSelf){
+        node('strong',(currentUser.email||'')+' (você)',cell);
+        node('div',shortId(x.usuario_id),cell);
+      }else{
+        node('span',shortId(x.usuario_id),cell);
+        btn(cell,'Copiar UUID',async()=>{try{await navigator.clipboard.writeText(String(x.usuario_id||''));msg('UUID copiado.')}catch(e){msg('Não foi possível copiar o UUID.')}});
+      }
+      return [cell,x.ambiente||'—',x.ativo===false?'Não':'Sim',c];
     }));
   }
   btn(p,'Registrar papel de usuário',()=>openUsuario(null));
@@ -816,6 +864,7 @@ async function renderUsuarios(p,list){
     let f=$('fields');f.replaceChildren();$('previewBox').innerHTML='';$('saveBtn').hidden=false;
     let lU=node('label',null,f);node('span','UUID do usuário (usuario_id no Supabase Auth)',lU);
     let inU=node('input',null,lU);inU.required=true;inU.value=field(x,'usuario_id')||'';inU.disabled=!!x;
+    node('small','Onde copiar: Supabase > Authentication > Users > clique no usuário > copie o UID.',lU);
     let lA=node('label',null,f);node('span','Ambiente (papel)',lA);
     let selA=node('select',null,lA);
     for(let e of ['GERAL','CAMPO','ESTACOES']){let o=node('option',e,selA);o.value=e}
@@ -824,6 +873,7 @@ async function renderUsuarios(p,list){
     edit.save=async()=>{
       let payload={usuario_id:inU.value.trim(),ambiente:selA.value,ativo:chk.checked};
       if(!payload.usuario_id)throw Error('Informe o UUID do usuário.');
+      if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.usuario_id))throw Error('UUID inválido. Copie o UID em Supabase Auth > Users.');
       let antes=x?{usuario_id:field(x,'usuario_id'),ambiente:x.ambiente,ativo:x.ativo}:null;
       let id=await saveRow('fsp_administradores',x?x.id:null,payload,payload);
       await audit('fsp_administradores',x?'UPDATE':'INSERT',id,antes,payload);
@@ -835,14 +885,45 @@ async function renderUsuarios(p,list){
 /* ---------- Auditoria ---------- */
 async function renderAuditoria(p,list){
   node('p','Registros de fsp_auditoria, mais recentes primeiro. Toda operação de escrita deste Painel tenta gravar aqui; falhas de auditoria não bloqueiam a operação e aparecem como aviso no topo da página.',p);
-  if(!list.length){node('p','Nenhum registro de auditoria.',p);return}
-  let rows=[...list].sort((a,b)=>String(dataOf(b)).localeCompare(String(dataOf(a)))).slice(0,500);
-  table(p,['Data','Usuário','Ambiente','Tabela','Operação','Registro','Anterior / posterior'],rows.map(x=>[
-    dataOf(x)?String(dataOf(x)).slice(0,19).replace('T',' '):'—',
-    field(x,'usuario')||field(x,'usuario_id')||'—',
-    x.ambiente||'—',field(x,'tabela')||'—',field(x,'operacao')||'—',field(x,'registro_id')||'—',
-    [field(x,'antes'),field(x,'depois')].map(v=>typeof v==='object'&&v!==null?JSON.stringify(v):v).filter(Boolean).join(' → ').slice(0,200)||'—'
-  ]));
+  let box=node('div',null,p);box.className='card';
+  node('h3','Filtros',box);
+  let grid=node('div',null,box);grid.className='filters';
+  function sel(labelText,key,values,allLabel){
+    let l=node('label',null,grid);node('span',labelText,l);
+    let sEl=node('select',null,l);sEl.value=auditFilters[key]||'';
+    let o0=node('option',allLabel,sEl);o0.value='';
+    for(let v of values){let o=node('option',v,sEl);o.value=v}
+    sEl.value=auditFilters[key]||'';
+    sEl.onchange=()=>{auditFilters[key]=sEl.value;render()};
+  }
+  sel('Operação','operacao',distinct(list,x=>field(x,'operacao')),'Todas');
+  sel('Tabela','tabela',distinct(list,x=>field(x,'tabela')),'Todas');
+  sel('Usuário','usuario',distinct(list,x=>field(x,'usuario')),'Todos');
+  btn(box,'Limpar filtros',()=>{Object.keys(auditFilters).forEach(k=>auditFilters[k]='');render()},'secondary');
+  let f=list.filter(x=>{
+    if(auditFilters.operacao&&field(x,'operacao')!==auditFilters.operacao)return false;
+    if(auditFilters.tabela&&field(x,'tabela')!==auditFilters.tabela)return false;
+    if(auditFilters.usuario&&field(x,'usuario')!==auditFilters.usuario)return false;
+    return true;
+  });
+  node('p','Mostrando '+f.length+' de '+list.length+' registro(s).',p);
+  if(!f.length){node('p',list.length?'Nenhum registro com estes filtros.':'Nenhum registro de auditoria.',p);return}
+  btn(p,'Excluir registros filtrados',()=>{
+    if(!auditFilters.operacao&&!auditFilters.tabela&&!auditFilters.usuario){msg('Aplique um filtro primeiro (operação, tabela ou usuário) para excluir em lote.');return}
+    excluirAuditoriasFiltradas(f);
+  },'danger');
+  let rows=[...f].sort((a,b)=>String(dataOf(b)).localeCompare(String(dataOf(a)))).slice(0,500);
+  table(p,['Data','Usuário','Ambiente','Tabela','Operação','Registro','Anterior / posterior','Ações'],rows.map(x=>{
+    let reg=document.createElement('span');reg.textContent=shortId(field(x,'registro_id'));reg.title=String(field(x,'registro_id')||'');
+    let c=node('div');
+    if(canDeleteAuditoria(x))btn(c,'Excluir',()=>excluirAuditoria(x),'danger');
+    return [
+      dataOf(x)?String(dataOf(x)).slice(0,19).replace('T',' '):'—',
+      field(x,'usuario')||field(x,'usuario_id')||'—',
+      x.ambiente||'—',field(x,'tabela')||'—',field(x,'operacao')||'—',reg,
+      auditChange(field(x,'antes'),field(x,'depois')),c
+    ];
+  }));
 }
 /* ---------- Relatórios ---------- */
 async function renderRelatorios(p,list){
