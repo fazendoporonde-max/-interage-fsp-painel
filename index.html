@@ -96,7 +96,7 @@ main,section,.scroll{min-width:0;max-width:100%}
 
 <dialog id="editor"><form id="editForm"><h2 id="editTitle"></h2><div id="fields"></div><div id="previewBox"></div><p><button type="submit" id="saveBtn">Salvar</button><button type="button" id="cancelBtn" class="secondary">Cancelar</button></p></form></dialog>
 
-<p><small>Versão de homologação v3.16 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
+<p><small>Versão de homologação v3.17 • Não publicar antes dos testes integrados. Indicadores calculados apenas com registros reais do Supabase — sem dados fictícios.</small></p>
 </main>
 
 <script type="module">
@@ -106,6 +106,7 @@ const SUPA_URL='https://api.conexaooperador.com.br';
 const SUPA_KEY='sb_publishable_s6Dg6XGlxPaz_bA_KlFUsg_hltdKeX1';
 let authToken=null;
 async function authPost(path,body,token){const r=await fetch(SUPA_URL+path,{method:'POST',headers:{apikey:SUPA_KEY,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.msg||j.message||('HTTP '+r.status));return j}
+async function authGet(path,token){const r=await fetch(SUPA_URL+path,{headers:{apikey:SUPA_KEY,Authorization:'Bearer '+token}});const j=await r.json().catch(()=>[]);if(!r.ok)throw Error('HTTP '+r.status);return j}
 async function authLogout(){const t=authToken;authToken=null;if(t){try{await authPost('/auth/v1/logout',{},t)}catch(e){}}try{await db.auth.signOut()}catch(e){}}
 const $=x=>document.getElementById(x);
 const FUNDAMENTOS=['Procedimentos Operacionais','Limites Operacionais','Barreiras de Segurança','Fontes de Ignição','Alinhamento de Sistemas'];
@@ -874,12 +875,16 @@ $('editor').addEventListener('close',()=>{if(edit&&edit.type&&$('saveBtn').hidde
 $('loginForm').onsubmit=async e=>{
   e.preventDefault();
   try{
-    msg('');
+    let step='enviar login';
+    msg('Enviando login...');
     const sess=await authPost('/auth/v1/token?grant_type=password',{email:$('email').value.trim(),password:$('password').value});
     let user=sess.user;
     authToken=sess.access_token;
+    step='ativar sessão';
     await db.auth.setSession({access_token:sess.access_token,refresh_token:sess.refresh_token});
-    let r=await get(db.from('fsp_administradores').select('ambiente,ativo').eq('usuario_id',user.id).eq('ativo',true));
+    step='buscar papel';
+    msg('Login ok. Buscando papel...');
+    let r=await authGet('/rest/v1/fsp_administradores?select=ambiente,ativo&usuario_id=eq.'+user.id+'&ativo=eq.true',authToken);
     roles=r.map(x=>x.ambiente);
     if(!roles.length)throw Error('Acesso administrativo não autorizado.');
     currentUser=user;
@@ -890,7 +895,7 @@ $('loginForm').onsubmit=async e=>{
     $('password').value='';
     $('login').hidden=true;$('app').hidden=false;
     tab='Dashboard Geral';buildNav();await render();
-  }catch(err){await authLogout();roles=[];currentUser=null;msg(err.message)}
+  }catch(err){await authLogout();roles=[];currentUser=null;msg('Falha em "'+step+'": '+err.message)}
 };
 $('forgotBtn').onclick=async()=>{
   let email=$('email').value.trim();
